@@ -1,0 +1,5 @@
+# Keep source files with LF line endings everywhere (Blender reads them fine; no CRLF warnings).
+* text=auto eol=lf
+*.png binary
+*.blend binary
+*.zip binary

@@ -8,17 +8,42 @@ Blender 4.2+ extension, developed on 4.5.
 Blender: **Edit → Preferences → Get Extensions → ⌄ (top right) → Install from Disk…** and pick
 `dist/rigsmith-<version>.zip`. Then: 3D Viewport → **N** sidebar → **Rigsmith** tab.
 
-Rebuild the zip after changes:
+## Build (tests + panel check + zip)
 
 ```
-blender --factory-startup --command extension build --source-dir rigsmith --output-dir dist
+blender --background --factory-startup --python tools/build.py
+blender --background --factory-startup --python tools/build.py -- --bump patch
 ```
+
+`--bump patch|minor|major` raises the version in `rigsmith/blender_manifest.toml` before packaging.
+The build stops at the first failing test.
 
 ## Tests
 
 ```
-blender --background --factory-startup --python tests/run_tests.py
+blender --background --factory-startup --python tests/run_tests.py   # everything
+blender --background --factory-startup --python tests/ui_smoke.py    # panel code only
 ```
+
+`tests/test_detection.py`, `test_rig.py`, `test_dynamics.py`, `test_face.py`; skeletons in `tests/rigs.py`.
+
+## Check a real model (read-only, never saves the .blend)
+
+```
+blender --background --factory-startup "path/to/model.blend" --python tests/check_model.py
+blender --background --factory-startup "path/to/model.blend" --python tests/check_model.py -- --render OUT_DIR
+```
+
+Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-key links;
+`--render` also writes `OUT_DIR/expressions.png` with the face in 8 board expressions.
+
+## Code layout
+
+- `rigsmith/core/` pure Python, no bpy: skeleton recognition and hair/tail detection
+- `rigsmith/rig/` the control rig: `common` (constants, records, drivers), `builder` (body),
+  `limbs`, `secondary` (hair/tail), `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
+- `rigsmith/face_board.py` board knobs, expressions, shape keys; `dynamics.py` baked hair/tail motion
+- `rigsmith/operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
 
 ## Roadmap
 
