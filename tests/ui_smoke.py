@@ -38,8 +38,10 @@ def draw_all(ctx, label):
         fake = type("PanelStandIn", (), {})()
         fake.layout = Fake()
         for k, v in vars(cls).items():  # helper methods, like a real panel instance has
-            if callable(v) and k not in ("draw", "poll"):
+            if callable(v) and k not in ("draw", "poll", "draw_header"):
                 setattr(fake, k, v.__get__(fake))
+        if hasattr(cls, "draw_header"):
+            cls.draw_header(fake, ctx)
         cls.draw(fake, ctx)
         print(f"  {label}: drew {cls.__name__}")
 
@@ -66,6 +68,17 @@ try:
     draw_all(ctx, "detected")
     bpy.ops.rigsmith.rig_character()
     draw_all(ctx, "rigged")
+    from rigsmith import dynamics
+    dynamics.bake(ob, 1, 3, 0.25, 0.5, 0.0)
+    draw_all(ctx, "baked")
+    # Every channel gets a readable label in its section.
+    labels = {ch: ui._channel_label(ch) for ch in rigsmith.face_board.CHANNELS}
+    print("  labels:", labels["mouthSmile_L"], "|", labels["pupilShrink"], "|", labels["teethLowerLeft"],
+          "|", labels["jawOpen"])
+    assert labels["mouthSmile_L"] == "Smile L" and labels["pupilShrink"] == "Pupil Shrink"
+    assert labels["teethLowerLeft"] == "Lower Left" and labels["jawOpen"] == "Open"
+    grouped = {ch for _, _, p in ui._EXPR_GROUPS for ch in rigsmith.face_board.CHANNELS if ch.startswith(p)}
+    assert grouped == set(rigsmith.face_board.CHANNELS), f"ungrouped: {set(rigsmith.face_board.CHANNELS) - grouped}"
 except Exception:
     traceback.print_exc()
     ok = False

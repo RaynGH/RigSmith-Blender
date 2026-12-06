@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "rigsmith"
-version = "0.8.4"
+version = "0.9.0"
 name = "Rigsmith"
 tagline = "Animator rigs for imported characters, body and face"
 maintainer = "Rigsmith developers"
