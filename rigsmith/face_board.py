@@ -22,6 +22,7 @@ import bpy
 from mathutils import Vector
 
 from .core import parse_name
+from .rig.common import add_driver, bone_var, prop_var, save_state
 
 BOARD = "RS_board"
 EXPR_KEY = "rigsmith_expr"  # on the object: {"recorded": {channel: {bone: [lx, ly, lz, rx, ry, rz]}}}
@@ -107,27 +108,27 @@ def build(b, face_center: Vector, half_width: float, has_teeth: bool = False):
     g = 0.035 * H  # one board cell
     r = 0.5 * g    # knob travel
     pos = face_center + left * (half_width + 2.6 * g) + fwd * (0.5 * g)
-    b._oriented(BOARD, pos, fwd, 0.03 * H, "RS_head")
-    b.ctrls.append((BOARD, "text:square:FACE:0.16", 3.3 * g, "board", "face_board", False))
+    b.oriented(BOARD, pos, fwd, 0.03 * H, "RS_head")
+    b.show(BOARD, "text:square:FACE:0.16", 3.3 * g, "board", "face_board", False)
     for knob, (kind, x, z, label) in KNOBS.items():
         if knob in TEETH_KNOBS and not has_teeth:
             continue
         p = pos + left * (x * g) + up * (z * g)
         frame = f"RS_board_frame_{knob}"
-        b._oriented(frame, p, fwd, 0.02 * H, BOARD)
+        b.oriented(frame, p, fwd, 0.02 * H, BOARD)
         shape = f"text:{'square' if kind == '2d' else 'slider'}:{label}"
-        b.ctrls.append((frame, shape, r, "board", "face_board", True))
+        b.show(frame, shape, r, "board", "face_board", True)
         b.frames.append(frame)
         name = f"RS_board_{knob}"
-        b._oriented(name, p, fwd, 0.02 * H, BOARD)
+        b.oriented(name, p, fwd, 0.02 * H, BOARD)
         side = knob[-1] if knob[-2:] in (".L", ".R") else None
-        b.ctrls.append((name, "circle", 0.3 * r, side, "face_board", False))
+        b.show(name, "circle", 0.3 * r, side, "face_board", False)
         b.knobs[name] = [kind, r]
 
 
 # --- automatic expressions ----------------------------------------------------------
 
-def _category(name: str):
+def category(name: str):
     w = set(parse_name(name).words)
     if w & {"frown", "socket", "eyesocket", "tongue"}:
         return None, None
@@ -161,7 +162,7 @@ def auto_expressions(ob, state) -> dict:
         return out
 
     pos = {o: B[o].head_local.copy() for o in face}
-    cat = {o: _category(o) for o in face}
+    cat = {o: category(o) for o in face}
     # The head bone sits on the character's midline; face rigs themselves aren't always symmetric.
     if "RS_head" in B:
         c_lat = B["RS_head"].head_local.dot(left)
@@ -297,19 +298,10 @@ def setup(ob, state):
         board[ch] = 0.0
         board.id_properties_ui(ch).update(min=0.0, max=1.0, description="Driven by the face board")
         r = knobs[f"RS_board_{knob}"][1]
-        fc = ob.driver_add(_prop_path(ch))
-        d = fc.driver
-        d.type = 'SCRIPTED'
-        v = d.variables.new()
-        v.name, v.type = "v", 'TRANSFORMS'
-        t = v.targets[0]
-        t.id = ob
-        t.bone_target = f"RS_board_{knob}"
-        t.transform_type = 'LOC_' + axis.upper()
-        t.transform_space = 'LOCAL_SPACE'
         # A 0.05% dead zone at both ends absorbs float noise in bone matrices, so a centered knob reads
         # exactly 0 (no faint shape-key bleed) and a fully pushed one exactly 1.
-        d.expression = f"max(0.0, min(1.0, ({sign}*v/{r!r} - 0.0005)*1.001001))"
+        add_driver(ob, _prop_path(ch), f"max(0.0, min(1.0, ({sign}*v/{r!r} - 0.0005)*1.001001))",
+                   [bone_var("v", ob, f"RS_board_{knob}", 'LOC_' + axis.upper())])
     # Pupils: the PUPILS slider scales the pupil bones (down = small, shocked; up = big).
     pk = "RS_board_pupils"
     for name in state.get("pupils", []):
@@ -370,16 +362,9 @@ def apply_expressions(ob, state):
         P[name].rotation_euler = (0, 0, 0)
     for (name, i), parts in terms.items():
         path = "location" if i < 3 else "rotation_euler"
-        fc = ob.driver_add(f'pose.bones["{name}"].{path}', i % 3)
-        d = fc.driver
-        d.type = 'SCRIPTED'
-        for j, (ch, _) in enumerate(parts):
-            v = d.variables.new()
-            v.name, v.type = f"c{j}", 'SINGLE_PROP'
-            v.targets[0].id_type = 'OBJECT'
-            v.targets[0].id = ob
-            v.targets[0].data_path = _prop_path(ch)
-        d.expression = "+".join(f"c{j}*{val:.6g}" for j, (_, val) in enumerate(parts)).replace("+-", "-")
+        expression = "+".join(f"c{j}*{val:.6g}" for j, (_, val) in enumerate(parts)).replace("+-", "-")
+        add_driver(ob, f'pose.bones["{name}"].{path}', expression,
+                   [prop_var(f"c{j}", ob, _prop_path(ch)) for j, (ch, _) in enumerate(parts)], i % 3)
 
 
 def record(ob, state, channel):
@@ -435,12 +420,16 @@ def _manual_links(ob) -> dict:
     return out
 
 
+def _key_path(key: str) -> str:
+    return f'key_blocks["{bpy.utils.escape_identifier(key)}"].value'  # safe for names with quotes
+
+
 def unlink_shape_keys(ob, state):
     for mesh, key, _ in state.get("shape_links", []):
         m = bpy.data.objects.get(mesh)
         sk = m.data.shape_keys if m and m.type == 'MESH' else None
         if sk and sk.animation_data:
-            fc = sk.animation_data.drivers.find(f'key_blocks["{key}"].value')
+            fc = sk.animation_data.drivers.find(_key_path(key))
             if fc:
                 sk.animation_data.drivers.remove(fc)
     state["shape_links"] = []
@@ -448,7 +437,6 @@ def unlink_shape_keys(ob, state):
 
 def link_shape_keys(ob, state):
     """Drive matching shape keys from the board. Keys already driven by something else are left alone."""
-    from .rig import STATE_KEY
     unlink_shape_keys(ob, state)
     manual = _manual_links(ob)
     links = []
@@ -462,23 +450,16 @@ def link_shape_keys(ob, state):
                 ch = match_channel(kb.name)
             if not ch:
                 continue
-            path = f'key_blocks["{kb.name}"].value'
+            path = _key_path(kb.name)
             if sk.animation_data and sk.animation_data.drivers.find(path):
                 continue
             chans = ch if isinstance(ch, tuple) else (ch,)
             if any(c not in ob.pose.bones[BOARD] for c in chans):  # e.g. teeth on a board without teeth
                 continue
-            fc = sk.driver_add(path)
-            d = fc.driver
-            d.type = 'SCRIPTED'
-            for j, c in enumerate(chans):
-                v = d.variables.new()
-                v.name, v.type = f"c{j}", 'SINGLE_PROP'
-                v.targets[0].id_type = 'OBJECT'
-                v.targets[0].id = ob
-                v.targets[0].data_path = _prop_path(c)
-            d.expression = "c0" if len(chans) == 1 else "(" + "+".join(f"c{j}" for j in range(len(chans))) + f")/{len(chans)}"
+            n = len(chans)
+            expression = "c0" if n == 1 else "(" + "+".join(f"c{j}" for j in range(n)) + f")/{n}"
+            add_driver(sk, path, expression, [prop_var(f"c{j}", ob, _prop_path(c)) for j, c in enumerate(chans)])
             links.append([m.name, kb.name, "+".join(chans)])
     state["shape_links"] = links
-    ob[STATE_KEY] = json.dumps(state)
+    save_state(ob, state)
     return links

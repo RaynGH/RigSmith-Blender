@@ -220,7 +220,7 @@ def check_rig(label, ob, up, fwd):
         _reset(ob)
         P[rig.ROOT]["ik_arm.L"] = ik
         P[rig.ROOT]["ik_leg.L"] = ik
-        rig._update(ob)
+        rig.refresh(ob)
         for fk_b, ik_b in (("RS_fk_upper_arm.L", "RS_ik_hand.L"), ("RS_fk_thigh.L", "RS_foot_roll.L")):
             check(hidden(fk_b) == want_fk_hidden and hidden(ik_b) != want_fk_hidden,
                   f"{label}: IK={ik}: {fk_b} hidden={hidden(fk_b)}, {ik_b} hidden={hidden(ik_b)}")
@@ -337,7 +337,7 @@ def test_dynamics():
         st = ob.data.rigsmith
         check(st.item("head").bone == "head neck upper", f"game-rip head is {st.item('head').bone!r}")
         check(sum(it.role == "hair" for it in st.secondary) == 8, "detect didn't store hair chains")
-        bpy.ops.rigsmith.generate_rig()
+        bpy.ops.rigsmith.rig_character()
         P = ob.pose.bones
         state = rig.state_of(ob)
         dyn = {d: c for g, d, c in state["dynamics"]}
@@ -468,7 +468,7 @@ def test_idle_motion():
     try:
         ob = make_armature("Idle", bones)
         bpy.ops.rigsmith.detect_skeleton()
-        bpy.ops.rigsmith.generate_rig()
+        bpy.ops.rigsmith.rig_character()
         P, B = ob.pose.bones, ob.data.bones
         scene = bpy.context.scene
         fwd, left, up = Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))
@@ -533,7 +533,7 @@ def test_face_board():
         bpy.context.view_layer.objects.active = ob
         bpy.ops.rigsmith.rig_character()
         P, B = ob.pose.bones, ob.data.bones
-        upd = lambda: rig._update(ob)
+        upd = lambda: rig.refresh(ob)
         state = rig.state_of(ob)
         knobs = state["knobs"]
         check(len(knobs) == 11 and all(B[f].hide_select for f in state["frames"]), f"board knobs: {sorted(knobs)}")

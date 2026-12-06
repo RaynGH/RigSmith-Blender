@@ -2,23 +2,8 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from . import dynamics, face_board, rig
-from .core import BoneInfo, find_secondary, map_skeleton
-
-
-def armature_bones(obj) -> list[BoneInfo]:
-    """Bones in world space, so imports with a rotated armature object (FBX Y-up) still read Z-up."""
-    mw = obj.matrix_world
-    return [
-        BoneInfo(
-            name=b.name,
-            parent=b.parent.name if b.parent else None,
-            head=tuple(mw @ b.head_local),
-            tail=tuple(mw @ b.tail_local),
-            deform=b.use_deform,
-        )
-        for b in obj.data.bones
-    ]
-
+from .core import find_secondary, map_skeleton
+from .rig import armature_bones
 
 def _armature_poll(context):
     ob = context.active_object
@@ -185,31 +170,6 @@ class RIGSMITH_OT_select_mapped(bpy.types.Operator):
             bpy.ops.object.mode_set(mode='POSE')
         for b in ob.data.bones:
             b.select = b.name in mapped
-        return {'FINISHED'}
-
-
-class RIGSMITH_OT_generate_rig(bpy.types.Operator):
-    """Add animator controls (IK/FK limbs, torso, fingers, eyes, jaw) on top of the mapped bones.
-    The mesh and its weights are not changed"""
-    bl_idname = "rigsmith.generate_rig"
-    bl_label = "Generate Control Rig"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        ob = context.active_object
-        return _armature_poll(context) and ob.data.rigsmith.detected and not rig.has_rig(ob)
-
-    def execute(self, context):
-        ob = context.active_object
-        try:
-            warnings = rig.generate(ob)
-        except ValueError as e:
-            self.report({'ERROR'}, str(e))
-            return {'CANCELLED'}
-        for w in warnings:
-            self.report({'WARNING'}, w)
-        self.report({'INFO'}, "Control rig generated")
         return {'FINISHED'}
 
 
@@ -410,7 +370,7 @@ class RIGSMITH_OT_record_expression(bpy.types.Operator):
                                      "Use Reset to go back to the automatic version")
         else:
             self.report({'INFO'}, f"{self.channel}: recorded {n} posed controls")
-        rig._update(ob)
+        rig.refresh(ob)
         return {'FINISHED'}
 
 
@@ -429,7 +389,7 @@ class RIGSMITH_OT_reset_expression(bpy.types.Operator):
     def execute(self, context):
         ob = context.active_object
         face_board.reset(ob, rig.state_of(ob), self.channel)
-        rig._update(ob)
+        rig.refresh(ob)
         return {'FINISHED'}
 
 
@@ -502,7 +462,7 @@ classes = (RIGSMITH_OT_record_expression, RIGSMITH_OT_reset_expression, RIGSMITH
            RIGSMITH_OT_link_shape_key,
            RIGSMITH_OT_detect_skeleton, RIGSMITH_OT_select_bone, RIGSMITH_OT_select_mapped,
            RIGSMITH_OT_rig_character, RIGSMITH_OT_update_rig, RIGSMITH_OT_reset_pose,
-           RIGSMITH_OT_generate_rig, RIGSMITH_OT_remove_rig, RIGSMITH_OT_snap_ik_fk,
+           RIGSMITH_OT_remove_rig, RIGSMITH_OT_snap_ik_fk,
            RIGSMITH_OT_secondary_select, RIGSMITH_OT_secondary_add, RIGSMITH_OT_secondary_remove,
            RIGSMITH_OT_bake_dynamics, RIGSMITH_OT_clear_dynamics)
 

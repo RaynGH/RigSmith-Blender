@@ -44,24 +44,3 @@ def find_secondary(bones: list[BoneInfo], mapped: set[str]) -> dict[str, list[st
                 out[g].append(name)
                 break
     return {g: names for g, names in out.items() if names}
-
-
-def chains(sk: Skeleton, members: list[str]):
-    """Split a group's bones into the shape the rig needs.
-
-    Returns (hubs, parent_of): hubs are bones with 2+ member children (like a "hair base"
-    every strand hangs from); parent_of maps each member to its nearest member ancestor or None.
-    """
-    s = set(members)
-    parent_of = {}
-    for n in members:
-        p = sk.parent(n)
-        while p is not None and p not in s:
-            p = sk.parent(p)
-        parent_of[n] = p
-    kids: dict[str, int] = {}
-    for n, p in parent_of.items():
-        if p:
-            kids[p] = kids.get(p, 0) + 1
-    hubs = {n for n in members if kids.get(n, 0) >= 2}
-    return hubs, parent_of
