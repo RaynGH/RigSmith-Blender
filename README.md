@@ -1,0 +1,51 @@
+# Rigsmith
+
+Animator rigs for imported characters (XPS, MMD, FBX/glTF game rips, VRChat, ...), body and face.
+Blender 4.2+ extension, developed on 4.5.
+
+## Install
+
+Blender: **Edit → Preferences → Get Extensions → ⌄ (top right) → Install from Disk…** and pick
+`dist/rigsmith-<version>.zip`. Then: 3D Viewport → **N** sidebar → **Rigsmith** tab.
+
+Rebuild the zip after changes:
+
+```
+blender --factory-startup --command extension build --source-dir rigsmith --output-dir dist
+```
+
+## Tests
+
+```
+blender --background --factory-startup --python tests/run_tests.py
+```
+
+## Roadmap
+
+1. **Skeleton recognition** (done): map any humanoid skeleton to canonical roles. Covers Mixamo, Unreal, XPS,
+   MMD (Japanese), Source/Valve, 3ds Max Biped, VRoid, DAZ, VRChat/CATS, Character Creator; skips twist/IK/end/
+   physics bones; editable mapping in the panel.
+2. **Control rig** (done): root, torso, hips, FK spine/neck/head, IK/FK arms and legs with poles and
+   no-pop snapping, shoulders, fingers, toes, jaw, eye aim target. Built in place on the model's armature;
+   the originals follow through constraints, so weights and unmapped bones (hair, breasts, face) are untouched.
+   "Remove Control Rig" restores the armature exactly.
+   Next for the rig: foot roll, IK/FK space switching (hand follows world/chest/head), stretchy limbs,
+   twist-bone distribution, per-limb control visibility tied to the IK/FK switch.
+2a. **Workflow** (done, 0.7): one-click Rig Character, Update Rig (keeps keys, re-bakes), Reset Pose
+   (all/selected), IK/FK controls auto-hide by the slider, foot roll (RS_foot_roll: forward = heel up
+   on the ball with the toe planted, back = toes up on the heel). Expected guesses are notes, not warnings.
+   Next: IK hand space switching, mirror pose, picker panel, Euler rotation on controls, split rig.py.
+2b. **Hair & tail** (done): chains found by name (editable), a control per bone plus hub controls,
+   and baked follow-through dynamics (stiffness/damping/gravity) on hidden layer bones, so the
+   animator's own keys are kept. Next: collision with head/body, breasts/skirt presets, live preview.
+3. **Structural detection**: recognize skeletons with meaningless names (`Bone.023`) from shape and hierarchy.
+4. **Face**: eye aim + jaw (done), a dot control per face bone (done; skips hubs, pupils and
+   helper children). **Face board** (done, 0.8): knobs beside the head -> 25 ARKit-style channels
+   (blink, wide, smile, frown, stretch, pucker, brows, mouth shift, jaw; teeth when the model has teeth bones; PUPILS slider scales pupil bones 50-150% and drives 瞳小-style keys), boxes labeled with text-outline widgets driving face bones (automatic
+   from bone names/positions, or Record your own pose per channel) and shape keys matched by name
+   (Blink_L, eyeBlinkLeft, smile, あ, ...; Link… for others). See docs/goku_expressions.png.
+   Next: more channels (sneer, cheek puff, lip roll, visemes), mirror record L<->R, then
+   automatic face landmarks for unrigged faces and the ARKit 52 expressions.
+   Also queued: scan the user's model library (read-only) to measure detection coverage and
+   teach romanized-Japanese bone names (ude, hiza, ashi, kata...).
+5. **Unrigged meshes**: build a skeleton and robust skin weights from scratch.
