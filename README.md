@@ -3,6 +3,11 @@
 Animator rigs for imported characters (XPS, MMD, FBX/glTF game rips, VRChat, ...), body and face.
 Blender 4.2+ extension, developed on 4.5.
 
+**→ [User Guide](docs/USER_GUIDE.md)**: install, one-click rigging, IK/FK and foot roll, hair and
+tail dynamics, face dots and the face board, shape keys, troubleshooting.
+
+The rest of this page is for development.
+
 ## Install
 
 Blender: **Edit → Preferences → Get Extensions → ⌄ (top right) → Install from Disk…** and pick
