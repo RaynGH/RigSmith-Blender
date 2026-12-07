@@ -99,6 +99,15 @@ def test_face_board():
         check(gap < 0.2 * gap0, f"blink L left the lids {gap / gap0:.0%} open")
         check(abs(key("Blink_L") - 1) < 1e-4 and key("eyeBlinkRight") < 1e-6,
               f"blink shape keys: Blink_L={key('Blink_L')} eyeBlinkRight={key('eyeBlinkRight')}")
+        # The lid slides over the eyeball the whole way down: a straight path would cut into the ball
+        # and let the iris show through the closed lid (seen on Bardock).
+        eye_c = B["head eyeball left"].head_local
+        r0 = (B[up_lid].head_local - eye_c).length
+        for t in (0.1, 0.25, 0.5, 0.75, 1.0):
+            knob("blink.L", z=-t * r)
+            rad = (P[up_lid].head - eye_c).length
+            check(rad > 0.999 * r0 and rad < 1.03 * r0,
+                  f"blink {t:.0%}: upper lid at {rad / r0:.3f} of the eyeball radius (should ride on it)")
         def pupil_scale():
             return P["head pupil left"].matrix.to_scale().x / B["head pupil left"].matrix_local.to_scale().x
         for z, want in ((-r, 0.5), (0.0, 1.0), (r, 1.5), (-0.5 * r, 0.75)):
@@ -135,6 +144,14 @@ def test_face_board():
         fb.reset(ob, rig.state_of(ob), "mouthUp")
         upd()
         check(moved("head lip upper left 3").dot(up) > 0.0005, "reset didn't restore the automatic mouthUp")
+        # A recorded blink replaces the automatic one, curved part included (here: record "no movement").
+        knob(None)
+        fb.record(ob, rig.state_of(ob), "eyeBlink_L")
+        knob("blink.L", z=-r)
+        check(moved(up_lid).length < 1e-6, f"recorded blink kept part of the automatic one ({moved(up_lid).length})")
+        fb.reset(ob, rig.state_of(ob), "eyeBlink_L")
+        upd()
+        check(moved(up_lid).length > 0.003, "reset didn't restore the automatic blink")
         knob(None)
 
         rig.remove(ob)

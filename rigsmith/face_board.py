@@ -22,9 +22,10 @@ import bpy
 from mathutils import Vector
 
 from .core import parse_name
-from .rig.common import add_driver, bone_var, prop_var, save_state
+from .rig.common import add_driver, bone_var, mapping_of, prop_var, save_state
 
 BOARD = "RS_board"
+CURVE = "^2"  # auto_expressions key suffix: offsets scaled by the channel squared
 EXPR_KEY = "rigsmith_expr"  # on the object: {"recorded": {channel: {bone: [lx, ly, lz, rx, ry, rz]}}}
 JAW = "__jaw__"
 
@@ -146,8 +147,26 @@ def category(name: str):
     return None, None
 
 
+def _eye_centers(ob, lids, pos, fwd) -> dict:
+    """side -> eyeball center (the mapped eye bone's pivot), when that side's lids sit around it like
+    a shell: all in front of it and about equally far. Otherwise the lids move in straight lines."""
+    R, B = mapping_of(ob), ob.data.bones
+    out = {}
+    for s in "LR":
+        bones = lids[s]["upper"] + lids[s]["lower"]
+        if f"eye.{s}" not in R or not bones:
+            continue
+        c = B[R[f"eye.{s}"]].head_local
+        rad = [(pos[o] - c).length for o in bones]
+        if min(rad) < 1e-5 or max(rad) > 1.5 * min(rad) or any((pos[o] - c).dot(fwd) <= 0 for o in bones):
+            continue
+        out[s] = c.copy()
+    return out
+
+
 def auto_expressions(ob, state) -> dict:
-    """channel -> {original bone or JAW: [lx, ly, lz, rx, ry, rz]} in the expr bones' local space."""
+    """channel -> {original bone or JAW: [lx, ly, lz, rx, ry, rz]} in the expr bones' local space.
+    A channel + CURVE entry holds offsets that scale with the channel squared (curved paths)."""
     B = ob.data.bones
     face = {o: v for o, v in state.get("face", {}).items() if o in B}
     up, fwd = Vector(state["up"]), Vector(state["fwd"])
@@ -184,7 +203,7 @@ def auto_expressions(ob, state) -> dict:
     def add(ch, o, v: Vector):
         if v.length < 1e-7:
             return
-        cur = out[ch].setdefault(o, [0.0] * 6)
+        cur = out.setdefault(ch, {}).setdefault(o, [0.0] * 6)
         local = (v.dot(right), v.dot(fwd), v.dot(up))
         for i in range(3):
             cur[i] += local[i]
@@ -198,6 +217,23 @@ def auto_expressions(ob, state) -> dict:
                 eye = [pos[x] for x in face if cat[x][0] == "lid" and side_of(x) == s]
                 vert = "upper" if pos[o].dot(up) >= sum((p.dot(up) for p in eye), 0.0) / len(eye) else "lower"
             lids[s][vert].append(o)
+    eye_center = _eye_centers(ob, lids, pos, fwd)
+
+    def add_lid(ch, s, o, move: Vector):
+        """A lid slides over the eyeball, not through it. A plain driver moves the bone in a straight
+        line, which cuts into the ball and lets the iris poke through a closed lid. So the path is a
+        curve, start + c*A + c*c*B, through the start, the middle of the arc and its end, kept 1% above
+        the ball (the c*c part goes in the channel's CURVE entry)."""
+        c = eye_center.get(s)
+        start = pos[o] - c if c is not None else None
+        if start is None or (start + move).length < 1e-7 or start.angle(start + move, 0.0) < 1e-3:
+            add(ch, o, move)
+            return
+        lift = 1.01 * start.length
+        end = (start + move).normalized() * lift - start
+        mid = (start.normalized() + (start + move).normalized()).normalized() * lift - start
+        add(ch, o, 4 * mid - end)
+        add(ch + CURVE, o, 2 * end - 4 * mid)
 
     for o in face:
         kind, vert = cat[o]
@@ -243,10 +279,10 @@ def auto_expressions(ob, state) -> dict:
             if other:
                 near = min(other, key=lambda x: abs(lat[x] - lat[o]))
                 gap = pos[near] - pos[o]
-                add(f"eyeBlink_{s}", o, gap * (0.85 if role == "upper" else 0.15))
+                add_lid(f"eyeBlink_{s}", s, o, gap * (0.85 if role == "upper" else 0.15))
             elif role == "upper":
-                add(f"eyeBlink_{s}", o, -up * 0.04 * k)
-            add(f"eyeWide_{s}", o, up * (0.02 if role == "upper" else -0.01) * k)
+                add_lid(f"eyeBlink_{s}", s, o, -up * 0.04 * k)
+            add_lid(f"eyeWide_{s}", s, o, up * (0.02 if role == "upper" else -0.01) * k)
             if role == "lower":  # a real smile pushes the cheeks up into the lower lids
                 add(f"mouthSmile_{s}", o, up * 0.012 * k)
     return out
@@ -344,10 +380,14 @@ def apply_expressions(ob, state):
             if m and m.group(1) in targets:
                 ob.animation_data.drivers.remove(fc)
     exprs = auto_expressions(ob, state)
-    exprs.update(_recorded(ob))
-    terms: dict[tuple[str, int], list[tuple[str, float]]] = {}
+    recorded = _recorded(ob)
+    for ch in recorded:  # a recorded expression replaces the automatic one, curve included
+        exprs.pop(ch + CURVE, None)
+    exprs.update(recorded)
+    terms: dict[tuple[str, int], list[tuple[str, float, bool]]] = {}
     knobs = state.get("knobs", {})
-    for ch, per_bone in exprs.items():
+    for key, per_bone in exprs.items():
+        ch = key.removesuffix(CURVE)
         if ch not in CHANNELS or f"RS_board_{CHANNELS[ch][0]}" not in knobs:
             continue
         for o, vals in per_bone.items():
@@ -355,16 +395,17 @@ def apply_expressions(ob, state):
                 continue
             for i, val in enumerate(vals):
                 if abs(val) > 1e-7:
-                    terms.setdefault((bones[o], i), []).append((ch, val))
+                    terms.setdefault((bones[o], i), []).append((ch, val, key != ch))
     P = ob.pose.bones
     for name in targets:
         P[name].location = (0, 0, 0)
         P[name].rotation_euler = (0, 0, 0)
     for (name, i), parts in terms.items():
         path = "location" if i < 3 else "rotation_euler"
-        expression = "+".join(f"c{j}*{val:.6g}" for j, (_, val) in enumerate(parts)).replace("+-", "-")
+        expression = "+".join(f"c{j}*{f'c{j}*' if curve else ''}{val:.6g}"
+                              for j, (_, val, curve) in enumerate(parts)).replace("+-", "-")
         add_driver(ob, f'pose.bones["{name}"].{path}', expression,
-                   [prop_var(f"c{j}", ob, _prop_path(ch)) for j, (ch, _) in enumerate(parts)], i % 3)
+                   [prop_var(f"c{j}", ob, _prop_path(ch)) for j, (ch, _, _) in enumerate(parts)], i % 3)
 
 
 def record(ob, state, channel):
