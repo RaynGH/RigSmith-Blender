@@ -30,7 +30,7 @@ blender --background --factory-startup --python tests/run_tests.py   # everythin
 blender --background --factory-startup --python tests/ui_smoke.py    # panel code only
 ```
 
-`tests/test_detection.py`, `test_rig.py`, `test_dynamics.py`, `test_face.py`; skeletons in `tests/rigs.py`.
+`tests/test_detection.py`, `test_rig.py`, `test_dynamics.py`, `test_face.py`, `test_effects.py`; skeletons in `tests/rigs.py`.
 
 ## Check a real model (read-only, never saves the .blend)
 
@@ -48,6 +48,7 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
 - `rigsmith/rig/` the control rig: `common` (constants, records, drivers), `builder` (body),
   `limbs`, `secondary` (hair/tail), `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
 - `rigsmith/face_board.py` board knobs, expressions, shape keys; `dynamics.py` baked hair/tail motion
+- `rigsmith/effects.py` the effects board in Properties > Object: rim glow, bloom
 - `rigsmith/operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
 
 ## Roadmap

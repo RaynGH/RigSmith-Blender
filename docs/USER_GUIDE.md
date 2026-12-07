@@ -15,9 +15,10 @@ It works **on top of** the model's own armature. The mesh and its weights are ne
 5. [Arms and legs: IK/FK, snapping, foot roll](#5-arms-and-legs-ikfk-snapping-foot-roll)
 6. [Hair and tail](#6-hair-and-tail)
 7. [Face](#7-face)
-8. [Everyday tools: Update, Reset, Remove](#8-everyday-tools-update-reset-remove)
-9. [Troubleshooting](#9-troubleshooting)
-10. [What to expect from different models](#10-what-to-expect-from-different-models)
+8. [Effects: rim glow and bloom](#8-effects-rim-glow-and-bloom)
+9. [Everyday tools: Update, Reset, Remove](#9-everyday-tools-update-reset-remove)
+10. [Troubleshooting](#10-troubleshooting)
+11. [What to expect from different models](#11-what-to-expect-from-different-models)
 
 ---
 
@@ -232,7 +233,32 @@ Press **Reconnect Shape Keys** and the board drives it.
 
 ---
 
-## 8. Everyday tools: Update, Reset, Remove
+## 8. Effects: rim glow and bloom
+
+Select the character (its armature or any of its meshes) and open **Properties → Object → Rigsmith Effects**.
+It works on any character with an armature, rigged with Rigsmith or not.
+
+**Rim Glow**: press **Add Rim Glow** and every material of the character gets a glowing edge. The sliders:
+
+| Slider | What it does |
+|---|---|
+| **Amount** | 0 = off, 1 = full. Keyframe it (hover and press **I**) to power up and down. |
+| **Brightness** | How bright the edge gets. |
+| **Width** | How far in from the silhouette it glows. Around 0.4 for close-ups, 0.6 for wide shots. |
+| **Color** | The glow color. A warm gold like (1, 0.7, 0.1) reads better than pure yellow. |
+
+All of them can be keyframed. The sliders live on the armature, so they travel with the character.
+**Refresh** picks up meshes or materials added later; **Remove** puts the materials back as they were
+(the sliders and their keys stay, in case you add it again). If another object shares one of the
+character's materials, it glows too: Rigsmith warns you when you add the glow.
+
+**Bloom (whole scene)**: adds a Bloom glare to the scene compositor so the glow bleeds outward like an aura.
+It shows in **Material Preview** and **Rendered** view and in renders. **Strength** sets how much it spreads,
+**Threshold** how bright something must be to bloom (1 = only the glow and other emissions).
+
+---
+
+## 9. Everyday tools: Update, Reset, Remove
 
 | Button | What it does |
 |---|---|
@@ -243,7 +269,7 @@ Press **Reconnect Shape Keys** and the board drives it.
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -258,7 +284,7 @@ Press **Reconnect Shape Keys** and the board drives it.
 
 ---
 
-## 10. What to expect from different models
+## 11. What to expect from different models
 
 | Model source | Body rig | Notes |
 |---|---|---|
