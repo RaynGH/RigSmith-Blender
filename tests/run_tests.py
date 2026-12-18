@@ -24,6 +24,8 @@ TESTS = (
     test_physics.test_idle_motion,
     test_physics.test_breasts,
     test_physics.test_old_rigsmith,
+    test_physics.test_no_motion,
+    test_physics.test_long_strand,
     test_with_rigsmith.test_with_rigsmith,
 )
 

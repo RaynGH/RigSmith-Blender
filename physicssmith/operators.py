@@ -167,6 +167,7 @@ class PHYSICSSMITH_OT_remove(bpy.types.Operator):
 
     def execute(self, context):
         rig.remove(_armature(context))
+        _armature(context).data.physicssmith.still = False
         return {'FINISHED'}
 
 
@@ -206,7 +207,12 @@ class PHYSICSSMITH_OT_bake(bpy.types.Operator):
         n = dynamics.bake(ob, scene.frame_start, scene.frame_end, st.stiffness, st.damping, st.gravity,
                           st.groups_on(), wind=st.wind, wind_dir=st.wind_dir, turbulence=st.turbulence,
                           sway=st.sway, sway_speed=st.sway_speed, group_params=st.group_params())
-        self.report({'INFO'}, f"Baked {n} bones over frames {scene.frame_start}-{scene.frame_end}")
+        st.still = n > 0 and not dynamics.moved(ob, st.groups_on())
+        if st.still:
+            self.report({'WARNING'}, f"Nothing to react to: the body doesn't move in frames {scene.frame_start}-"
+                                     f"{scene.frame_end}. Keyframe the root or body, then bake again")
+        else:
+            self.report({'INFO'}, f"Baked {n} bones over frames {scene.frame_start}-{scene.frame_end}")
         return {'FINISHED'}
 
 
@@ -223,6 +229,7 @@ class PHYSICSSMITH_OT_clear(bpy.types.Operator):
     def execute(self, context):
         ob = _armature(context)
         dynamics.clear(ob, ob.data.physicssmith.groups_on())
+        ob.data.physicssmith.still = False
         return {'FINISHED'}
 
 

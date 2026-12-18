@@ -13,6 +13,8 @@ class PHYSICSSMITH_PG_armature(bpy.types.PropertyGroup):
     # Chain bones left out at detection because another rig (an older Rigsmith) already drives them.
     skipped: IntProperty(default=0)
     chains: CollectionProperty(type=PHYSICSSMITH_PG_chain_bone)
+    # The last bake had no motion in it: the body isn't keyed to move.
+    still: BoolProperty(default=False)
 
     # Hair and tail.
     stiffness: FloatProperty(

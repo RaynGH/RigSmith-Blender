@@ -275,3 +275,51 @@ def test_old_rigsmith():
         check(not rig.has_physics(ob), "a refused build left controls behind")
     finally:
         physicssmith.unregister()
+
+
+def test_no_motion():
+    """Baking a character that isn't keyed to move says so, instead of reporting success."""
+    physicssmith.register()
+    try:
+        ob = _setup("Still")
+        st = ob.data.physicssmith
+        bpy.context.scene.frame_end = 20
+        bpy.ops.physicssmith.bake()
+        check(st.still and not dynamics.moved(ob), "a bake with no motion wasn't flagged")
+        move_bone(ob, "root ground", (0, 0, 0), frame=1)
+        move_bone(ob, "root ground", (0.3, 0, 0), frame=8)
+        bpy.ops.physicssmith.bake()
+        check(dynamics.moved(ob) and not st.still, "a bake with motion was flagged as still")
+    finally:
+        physicssmith.unregister()
+
+
+def test_long_strand():
+    """An 8-bone ponytail on loose settings swings, doesn't fold over, and comes to rest."""
+    physicssmith.register()
+    try:
+        bones = [BoneInfo("root", None, (0, 0, 0), (0, 0, 0.1)), BoneInfo("head", "root", (0, 0, 1.6), (0, 0, 1.8))]
+        for i in range(8):
+            z = 1.7 - 0.05 * i
+            bones.append(BoneInfo(f"ponytail {i + 1}", f"ponytail {i}" if i else "head",
+                                  (0, 0.1, z), (0, 0.1, z - 0.05)))
+        ob = make_armature("Pony", bones)
+        bpy.ops.physicssmith.detect()
+        bpy.ops.physicssmith.build()
+        scene = bpy.context.scene
+        move_bone(ob, "root", (0, 0, 0), frame=1)
+        move_bone(ob, "root", (0.4, 0, 0), frame=8)
+        dynamics.bake(ob, 1, 80, 0.176, 0.18, 0.0)
+        down = Vector((0, 0, -1))
+
+        def lean(f):
+            scene.frame_set(f)
+            return max(math.degrees((ob.pose.bones[f"ponytail {i}"].tail - ob.pose.bones[f"ponytail {i}"].head)
+                                    .angle(down)) for i in range(1, 9))
+        curve = [lean(f) for f in range(1, 81)]
+        print(f"  8-bone ponytail: peak lean {max(curve):.0f}°, frame 40 {curve[39]:.0f}°, frame 80 {curve[79]:.1f}°")
+        check(max(curve) > 15, "a long strand barely swings")
+        check(max(curve) < 85, f"a long strand folds over ({max(curve):.0f}°)")
+        check(curve[79] < 3, f"a long strand never settles ({curve[79]:.0f}° at frame 80)")
+    finally:
+        physicssmith.unregister()

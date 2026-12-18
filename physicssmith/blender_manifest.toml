@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "physicssmith"
-version = "0.1.0"
+version = "0.1.1"
 name = "PhysicsSmith"
 tagline = "Baked hair, tail and breast physics for rigged characters"
 maintainer = "PhysicsSmith developers"

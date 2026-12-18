@@ -49,7 +49,7 @@ head, the hips, the chest), so they follow the body whatever moves it.
 | Setting | Default | What it does |
 |---|---|---|
 | **Hair / Tail / Breasts** | on | Which groups get simulated |
-| **Stiffness** | 0.25 | How quickly strands spring back to their posed direction. Low = floppy, high = stiff |
+| **Stiffness** | 0.25 | How quickly strands spring back to their pose. Low = floppy, high = stiff. Strands are always firmer near the root than at the tip |
 | **Damping** | 0.50 | How fast the swinging dies down. Low = bouncy, high = settles fast |
 | **Gravity** | 0 | Extra droop while moving. The rest pose already hangs naturally, so 0 is usually right |
 | **Wind → Strength** | 0 | Wind on the hair (and a little on the tail). 0.5 = breeze, 1 = strong |
@@ -71,6 +71,9 @@ A run or a jump bounces them; a hit or a sudden stop makes them overshoot and se
 as one piece from its root bone.
 
 **Bake Physics** simulates over the scene's frame range (shown above the button) and keys the result.
+
+- **It reacts to keyframed motion.** Key the root or body moving first, then bake. Dragging a control
+  during playback shows nothing. If nothing is keyed to move, the panel says so after the bake.
 
 - **Your keys are safe:** the simulation goes onto hidden bones. Keys you set on the controls stay.
 - **The bake is a snapshot:** if you change the animation, bake again. Each bake replaces the last.

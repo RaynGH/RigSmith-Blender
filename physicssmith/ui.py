@@ -125,6 +125,11 @@ class PHYSICSSMITH_PT_simulation(_Built, bpy.types.Panel):
         row.scale_y = 1.2
         row.operator("physicssmith.bake", icon='PHYSICS')
         row.operator("physicssmith.clear", text="", icon='X')
+        if st.still:
+            box = layout.box()
+            box.label(text="The last bake has no motion", icon='ERROR')
+            box.label(text="Keyframe the root or body moving,")
+            box.label(text="then bake again")
 
 
 class PHYSICSSMITH_PT_show(_Built, bpy.types.Panel):

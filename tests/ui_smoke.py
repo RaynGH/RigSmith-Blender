@@ -54,6 +54,8 @@ try:
     draw_all(ctx, "detected")
     bpy.ops.physicssmith.build()
     draw_all(ctx, "built")
+    ob.data.physicssmith.still = True
+    draw_all(ctx, "baked without motion")
     empty = type("Ctx", (), {"active_object": None, "object": None, "scene": bpy.context.scene})()
     draw_all(empty, "nothing selected")
 except Exception:
