@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "physicssmith"
+version = "0.1.1"
+name = "PhysicsSmith"
+tagline = "Baked hair, tail and breast physics for rigged characters"
+maintainer = "PhysicsSmith developers"
+type = "add-on"
+
+tags = ["Animation", "Physics"]
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
