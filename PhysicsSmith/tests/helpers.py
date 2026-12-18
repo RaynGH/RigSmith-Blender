@@ -10,8 +10,8 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 failures = []
-# Rigsmith, for the tests that run both add-ons together: a sibling checkout, or RIGSMITH_DIR.
-RIGSMITH_DIR = os.environ.get("RIGSMITH_DIR", os.path.join(os.path.dirname(os.path.dirname(HERE)), "Rigsmith"))
+# Rigsmith, for the tests that run both add-ons together: the repository this folder is in, or RIGSMITH_DIR.
+RIGSMITH_DIR = os.environ.get("RIGSMITH_DIR", os.path.dirname(os.path.dirname(HERE)))
 
 
 def check(cond, msg):

@@ -2,8 +2,8 @@
 
     blender --background --factory-startup --python tests/run_tests.py
 
-Tests live in test_physics (on a plain armature) and test_with_rigsmith (both add-ons together; skipped
-when no Rigsmith checkout is found next to this one or in RIGSMITH_DIR). Exits with code 1 on failure.
+Tests live in test_physics (on a plain armature) and test_with_rigsmith (both add-ons together).
+Exits with code 1 on failure.
 """
 import os
 import sys
@@ -26,6 +26,7 @@ TESTS = (
     test_physics.test_old_rigsmith,
     test_physics.test_no_motion,
     test_physics.test_long_strand,
+    test_with_rigsmith.test_shared_files,
     test_with_rigsmith.test_with_rigsmith,
 )
 

@@ -111,7 +111,7 @@ is and the other mode takes over from that pose.
 
 ## 6. Hair, tail and breasts
 
-Hair, tail and breast physics live in a separate add-on, **PhysicsSmith**: detection by bone name, hair
+Hair, tail and breast physics live in a separate add-on, **[PhysicsSmith](../PhysicsSmith/README.md)**: detection by bone name, hair
 region controls, a tail master, a control per breast, and baked follow-through with wind, tail sway and
 breast jiggle. Rigsmith builds the body and the face and leaves those bones alone. They keep following the
 head, hips and chest, and get no face dots. Add PhysicsSmith before or after rigging; Rigsmith's

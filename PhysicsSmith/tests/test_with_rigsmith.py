@@ -40,9 +40,17 @@ def _no_face_dots_on_physics(ob, label):
           f"{label}: Rigsmith still builds hair/tail/breast controls")
 
 
+def test_shared_files():
+    """Each add-on installs on its own, so the bone-name parsing is copied: the copies must not drift apart."""
+    here = os.path.dirname(physicssmith.__file__)
+    for name in ("naming.py", "skeleton.py"):
+        with open(os.path.join(here, "core", name), encoding="utf-8") as a, \
+                open(os.path.join(RIGSMITH_DIR, "rigsmith", "core", name), encoding="utf-8") as b:
+            check(a.read() == b.read(), f"core/{name} differs between Rigsmith and PhysicsSmith")
+
+
 def test_with_rigsmith():
-    if not os.path.isdir(os.path.join(RIGSMITH_DIR, "rigsmith")):
-        print(f"  skipped: no Rigsmith checkout at {RIGSMITH_DIR}")
+    if not check(os.path.isdir(os.path.join(RIGSMITH_DIR, "rigsmith")), f"no Rigsmith at {RIGSMITH_DIR}"):
         return
     if RIGSMITH_DIR not in sys.path:
         sys.path.insert(0, RIGSMITH_DIR)

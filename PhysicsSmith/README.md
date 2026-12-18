@@ -1,7 +1,7 @@
 # PhysicsSmith
 
 Baked hair, tail and breast physics for rigged characters in Blender 4.2+ (XPS, MMD, FBX/glTF game rips,
-VRoid, ...). It works on any armature: rigged with [Rigsmith](https://github.com/RaynGH/RigSmith-Blender)
+VRoid, ...). It works on any armature: rigged with [Rigsmith](../README.md)
 or not. The mesh and its weights are never changed, and **Remove** puts the armature back as it was.
 
 ## Install
@@ -98,6 +98,8 @@ their keys. After that, add the physics here.
 
 ## Build (tests + panel check + zip)
 
+Run these from this folder (`PhysicsSmith/`). The zip goes to `PhysicsSmith/dist/`.
+
 ```
 blender --background --factory-startup --python tools/build.py
 blender --background --factory-startup --python tools/build.py -- --bump patch
@@ -111,12 +113,12 @@ blender --background --factory-startup --python tests/ui_smoke.py    # panel cod
 ```
 
 `tests/test_physics.py` runs on a plain armature. `tests/test_with_rigsmith.py` runs both add-ons
-together, in either order, through Update Rig and Remove. It uses a Rigsmith checkout next to this one
-(`../Rigsmith`) or in `RIGSMITH_DIR`, and is skipped when there is none.
+together, in either order, through Update Rig and Remove. It uses the Rigsmith in this
+repository (or the one in `RIGSMITH_DIR`).
 
 ## Code layout
 
 - `physicssmith/core/` pure Python, no bpy: chain recognition by bone name (`naming.py` and
-  `skeleton.py` are shared with Rigsmith; keep them in step)
+  `skeleton.py` are copies of Rigsmith's, since each add-on installs on its own; a test checks they match)
 - `rig.py` build / remove the controls; `dynamics.py` the simulation and bake
 - `operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes

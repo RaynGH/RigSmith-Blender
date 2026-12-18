@@ -6,7 +6,8 @@ Blender 4.2+ extension, developed on 4.5.
 **→ [User Guide](docs/USER_GUIDE.md)**: install, one-click rigging, IK/FK and foot roll, face dots and
 the face board, shape keys, effects, troubleshooting.
 
-Hair, tail and breast physics are a separate add-on, **PhysicsSmith** (its own repository). Rigsmith
+Hair, tail and breast physics are a separate add-on in this repository,
+**[PhysicsSmith](PhysicsSmith/README.md)**, with its own version, tests and zip. Rigsmith
 leaves those bones to it; the two work together in either order.
 
 The rest of this page is for development.
@@ -48,12 +49,14 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
 ## Code layout
 
 - `rigsmith/core/` pure Python, no bpy: skeleton recognition, and hair/tail/breast detection (only to leave
-  those bones to PhysicsSmith; `naming.py` and `skeleton.py` are shared with it, keep them in step)
+  those bones to PhysicsSmith; `naming.py` and `skeleton.py` are copied in it; its tests check that the copies match)
 - `rigsmith/rig/` the control rig: `common` (constants, records, drivers), `builder` (body),
   `limbs`, `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
 - `rigsmith/face_board.py` board knobs, expressions, shape keys
 - `rigsmith/effects.py` the effects board in Properties > Object: rim glow, bloom
 - `rigsmith/operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
+
+- `PhysicsSmith/` the physics add-on: same layout (`physicssmith/`, `tests/`, `tools/build.py`)
 
 ## Roadmap
 
