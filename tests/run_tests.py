@@ -26,6 +26,7 @@ TESTS = (
     test_rig.test_rig,
     test_dynamics.test_dynamics,
     test_dynamics.test_idle_motion,
+    test_dynamics.test_breasts,
     test_face.test_face_board,
     test_effects.test_effects,
 )

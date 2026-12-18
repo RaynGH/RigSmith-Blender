@@ -44,10 +44,10 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
 
 ## Code layout
 
-- `rigsmith/core/` pure Python, no bpy: skeleton recognition and hair/tail detection
+- `rigsmith/core/` pure Python, no bpy: skeleton recognition and hair/tail/breast detection
 - `rigsmith/rig/` the control rig: `common` (constants, records, drivers), `builder` (body),
-  `limbs`, `secondary` (hair/tail), `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
-- `rigsmith/face_board.py` board knobs, expressions, shape keys; `dynamics.py` baked hair/tail motion
+  `limbs`, `secondary` (hair/tail/breasts), `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
+- `rigsmith/face_board.py` board knobs, expressions, shape keys; `dynamics.py` baked hair/tail/breast motion
 - `rigsmith/effects.py` the effects board in Properties > Object: rim glow, bloom
 - `rigsmith/operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
 
@@ -66,9 +66,11 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
    (all/selected), IK/FK controls auto-hide by the slider, foot roll (RS_foot_roll: forward = heel up
    on the ball with the toe planted, back = toes up on the heel). Expected guesses are notes, not warnings.
    Next: IK hand space switching, mirror pose, picker panel, Euler rotation on controls, split rig.py.
-2b. **Hair & tail** (done): chains found by name (editable), a control per bone plus hub controls,
+2b. **Hair, tail & breasts** (done): chains found by name (editable), a control per bone plus hub controls,
    and baked follow-through dynamics (stiffness/damping/gravity) on hidden layer bones, so the
-   animator's own keys are kept. Next: collision with head/body, breasts/skirt presets, live preview.
+   animator's own keys are kept. Breasts (0.11): found by name (sided bones only), a control per
+   breast, their own firmness/damping/jiggle/limit, untouched by wind.
+   Next: collision with head/body, skirt presets, live preview.
 3. **Structural detection**: recognize skeletons with meaningless names (`Bone.023`) from shape and hierarchy.
 4. **Face**: eye aim + jaw (done), a dot control per face bone (done; skips hubs, pupils and
    helper children). **Face board** (done, 0.8): knobs beside the head -> 25 ARKit-style channels

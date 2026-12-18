@@ -1,9 +1,9 @@
-"""Hair and tail.
+"""Hair, tail and breasts.
 
 Per bone, top to bottom:  region MCH -> control (hidden "detail") -> dyn bone -> next segment.
-  * A few region controls (hair: front/left/right/back/top; tail: one master) are what the animator
-    normally uses. Each strand segment's region MCH copies its region control's rotation, divided by
-    the strand length, so a strand curls along its length.
+  * A few region controls (hair: front/left/right/back/top; tail: one master; breasts: one each) are what
+    the animator normally uses. Each strand segment's region MCH copies its region control's rotation,
+    divided by the strand length, so a strand curls along its length.
   * Per-bone controls stay available in the hidden "Detail" collection for fine tweaks.
   * Dyn bones are what baked dynamics rotate, so the animator's keys are never touched.
 Hubs (a bone 2+ strands hang from, like "hair base") get a plain control that moves them all.
@@ -19,6 +19,16 @@ def _regions(b, group, strands):
     """Which region control each strand belongs to, and that region's outward direction."""
     up, fwd = b.up, b.fwd
     left = up.cross(fwd)  # character's left
+    if group == "breast":  # one control per breast, pointing the way the breast does
+        out, dirs = [], {}
+        for s in strands:
+            side = (b.eb(s[-1]).tail - b.eb(s[0]).head).dot(left) + b.eb(s[0]).head.dot(left)
+            region = "left" if side > 1e-6 else "right" if side < -1e-6 else "mid"
+            d = b.eb(s[-1]).tail - b.eb(s[0]).head
+            d = d.normalized() if d.length > 1e-6 else fwd
+            dirs[region] = (dirs[region] + d).normalized() if region in dirs else d
+            out.append(region)
+        return out, dirs
     if group != "hair":
         d = sum((b.eb(s[-1]).tail - b.eb(s[0]).head for s in strands), Vector())
         d = d.normalized() if d.length > 1e-6 else -fwd
@@ -86,6 +96,8 @@ def build(b, groups: dict[str, list[str]]):
                 center = sum((b.eb(strands[i][0]).head for i in idx), Vector()) / len(idx)
                 reach = max((b.eb(n).tail - center).dot(d) for i in idx for n in strands[i])
                 pos = center + d * (max(reach, 0.0) + 0.04 * H)
+            elif group == "breast":  # just in front of the tip, so it doesn't hide inside the mesh
+                pos = sum((b.eb(strands[i][-1]).tail for i in idx), Vector()) / len(idx) + d * 0.03 * H
             else:
                 pos = b.eb(strands[idx[0]][0]).head.copy()
             name = f"RS_{group}_{region}"

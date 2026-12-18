@@ -36,11 +36,13 @@ COLLECTIONS = {
     "hair_detail": ("RS Hair Detail", False),
     "tail": ("RS Tail", True),
     "tail_detail": ("RS Tail Detail", False),
+    "breast": ("RS Breasts", True),
+    "breast_detail": ("RS Breasts Detail", False),
     "mch": ("RS Mechanism", False),
 }
-# Sides: blue, red, yellow. Secondary chains: violet hair, pink tail. Board frames: grey.
+# Sides: blue, red, yellow. Secondary chains: violet hair, pink tail, orange breasts. Board frames: grey.
 PALETTE = {"L": 'THEME04', "R": 'THEME01', None: 'THEME09', "hair": 'THEME06', "tail": 'THEME05',
-           "board": 'THEME13'}
+           "breast": 'THEME02', "board": 'THEME13'}
 
 
 # --- named records the builder collects in edit mode and generate() applies afterwards -------

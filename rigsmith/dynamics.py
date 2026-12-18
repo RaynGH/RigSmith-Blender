@@ -1,20 +1,24 @@
-"""Baked follow-through for hair and tails.
+"""Baked follow-through for hair, tails and breasts.
 
 Each chain bone's tail is a point mass on a spring: it carries its own momentum, is pulled
 back toward where the animated pose puts it (stiffness), loses energy (damping), and can
 droop (gravity). The result is keyed on the hidden "dyn" bones as rotations relative to the
 animator's controls, so the animator's own keys are never touched and Clear removes only this.
+
+Breasts use the same spring with their own settings (firmer, bouncier), a swing limit, and a
+jiggle amount that scales the result; wind and tail sway leave them alone.
 """
 from __future__ import annotations
 
 import math
 
 import bpy
-from mathutils import Matrix, Vector, noise
+from mathutils import Matrix, Quaternion, Vector, noise
 
 from .rig import state_of
 
 KEY_GROUP = "RS Dynamics"
+WINDLESS = {"breast"}  # groups wind doesn't push
 
 
 def _fcurves(ob):
@@ -62,13 +66,16 @@ def _seed(name: str) -> float:
 
 def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float, gravity: float,
          groups=None, wind: float = 0.0, wind_dir: float = 0.0, turbulence: float = 0.5,
-         sway: float = 0.0, sway_speed: float = 0.5) -> int:
+         sway: float = 0.0, sway_speed: float = 0.5, group_params: dict | None = None) -> int:
     """Simulate and key the dyn bones over the frame range. Returns the number of bones baked.
 
     Forces besides the spring: gravity; wind (shared slow gusts plus per-bone flutter, so strands
     don't move as one block); and tail sway, a side-to-side swish that travels down the tail.
     With wind or sway on, 2 seconds are simulated before the first frame (holding its pose), so
     the motion is already going when the animation starts.
+
+    group_params overrides settings per group: {"breast": {"stiffness", "damping", "gravity",
+    "limit" (max swing, radians), "amount" (scales the swing)}}.
     """
     items = _items(ob, groups)
     if not items:
@@ -87,6 +94,8 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
     blow = (Matrix.Rotation(wind_dir, 3, up) @ -fwd).normalized()
     across = up.cross(blow).normalized()
     group_of = {d: g for g, d, _ in items}
+    base = {"stiffness": stiffness, "damping": damping, "gravity": gravity, "limit": 0.0, "amount": 1.0}
+    params = {g: {**base, **(group_params or {}).get(g, {})} for g in set(group_of.values())}
     dyn_set = {d for _, d, _ in items}
 
     # Bones are solved parent-first, one hierarchy level at a time, so each strand segment
@@ -102,8 +111,9 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
         levels.setdefault(level(d), []).append((d, c))
 
     def force(d, lv, L, t):
-        f = down * gravity
-        if wind > 0:
+        g = group_of[d]
+        f = down * params[g]["gravity"]
+        if wind > 0 and g not in WINDLESS:
             gust = 0.7 + 0.3 * noise.noise(Vector((t * 0.35, 11.3, 0.0)))  # shared, slow
             s = _seed(d)
             flutter = Vector((noise.noise(Vector((t * 1.9, s, 3.1))),
@@ -126,18 +136,25 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
                 L = (tip - h).length
                 if L < 1e-9:
                     continue
+                prm = params[group_of[d]]
                 if d not in sim:
                     p, prev = tip, tip
                 else:
                     p, prev = sim[d]
-                    vel = (p - prev) * (1.0 - damping)
+                    vel = (p - prev) * (1.0 - prm["damping"])
                     prev = p
-                    p = p + vel + (tip - p) * stiffness + force(d, lv, L, t)
+                    p = p + vel + (tip - p) * prm["stiffness"] + force(d, lv, L, t)
                 off = p - h
                 p = h + (off.normalized() if off.length > 1e-9 else (tip - h).normalized()) * L
-                sim[d] = (p, prev)
-
                 swing = (tip - h).normalized().rotation_difference((p - h).normalized())
+                if prm["limit"] > 0 and swing.angle > prm["limit"]:  # stop at the limit, losing the speed
+                    swing = Quaternion(swing.axis, prm["limit"])
+                    p = h + (swing @ (tip - h).normalized()) * L
+                    prev = p
+                sim[d] = (p, prev)
+                if prm["amount"] != 1.0 and swing.angle > 1e-9:
+                    swing = Quaternion(swing.axis, swing.angle * prm["amount"])
+
                 rot = ctrl.matrix.to_quaternion()
                 dyn = P[d]
                 dyn.rotation_mode = 'QUATERNION'

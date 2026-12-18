@@ -3,7 +3,7 @@
 Rigsmith (main)          Rig Character / Update Rig, Reset Pose, status
   Arms & Legs            IK/FK sliders and snapping                       (rigged)
   Face Expressions       board channels grouped by area, record/reset, shape keys   (rigged)
-  Hair & Tail            chain lists before rigging; dynamics after
+  Hair, Tail & Breasts   chain lists before rigging; dynamics after
   Show                   control collections                              (rigged)
   Bone Mapping           detection results, editable (closed by default)
 """
@@ -203,7 +203,7 @@ class RIGSMITH_PT_face(_RiggedSub, bpy.types.Panel):
 
 
 class RIGSMITH_PT_hair(_Sub, bpy.types.Panel):
-    bl_label = "Hair & Tail"
+    bl_label = "Hair, Tail & Breasts"
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
@@ -227,7 +227,7 @@ class RIGSMITH_PT_hair(_Sub, bpy.types.Panel):
         for it in st.secondary:
             counts[it.role] = counts.get(it.role, 0) + 1
         col = layout.column(align=True)
-        for group, title in (("hair", "Hair"), ("tail", "Tail")):
+        for group, title in (("hair", "Hair"), ("tail", "Tail"), ("breast", "Breasts")):
             row = col.row(align=True)
             row.label(text=f"{title}: {counts.get(group, 0)} bones")
             sub = row.row(align=True)
@@ -247,18 +247,31 @@ class RIGSMITH_PT_hair(_Sub, bpy.types.Panel):
             row.prop(st, "dyn_hair", toggle=True)
         if "tail" in groups:
             row.prop(st, "dyn_tail", toggle=True)
-        col = layout.column(align=True)
-        col.prop(st, "dyn_stiffness", slider=True)
-        col.prop(st, "dyn_damping", slider=True)
-        col.prop(st, "dyn_gravity", slider=True)
+        if "breast" in groups:
+            row.prop(st, "dyn_breast", toggle=True)
+        strands = groups & {"hair", "tail"}
+        if strands:
+            col = layout.column(align=True)
+            if "breast" in groups:
+                col.label(text=" & ".join(g.title() for g in ("hair", "tail") if g in strands))
+            col.prop(st, "dyn_stiffness", slider=True)
+            col.prop(st, "dyn_damping", slider=True)
+            col.prop(st, "dyn_gravity", slider=True)
 
-        col = layout.column(align=True)
-        col.label(text="Wind", icon='FORCE_WIND')
-        col.prop(st, "dyn_wind", slider=True, text="Strength")
-        sub = col.column(align=True)
-        sub.active = st.dyn_wind > 0
-        sub.prop(st, "dyn_wind_dir")
-        sub.prop(st, "dyn_turbulence", slider=True)
+            col = layout.column(align=True)
+            col.label(text="Wind", icon='FORCE_WIND')
+            col.prop(st, "dyn_wind", slider=True, text="Strength")
+            sub = col.column(align=True)
+            sub.active = st.dyn_wind > 0
+            sub.prop(st, "dyn_wind_dir")
+            sub.prop(st, "dyn_turbulence", slider=True)
+        if "breast" in groups:
+            col = layout.column(align=True)
+            col.label(text="Breasts")
+            col.prop(st, "dyn_breast_stiffness", slider=True)
+            col.prop(st, "dyn_breast_damping", slider=True)
+            col.prop(st, "dyn_breast_amount", slider=True)
+            col.prop(st, "dyn_breast_limit")
         if "tail" in groups:
             col = layout.column(align=True)
             col.label(text="Tail Sway (idle motion)", icon='MOD_WAVE')

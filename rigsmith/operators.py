@@ -215,7 +215,8 @@ class RIGSMITH_OT_snap_ik_fk(bpy.types.Operator):
         return {'FINISHED'}
 
 
-_GROUP_ITEMS = [("hair", "Hair", "Hair strands"), ("tail", "Tail", "Tails and other dangling chains")]
+_GROUP_ITEMS = [("hair", "Hair", "Hair strands"), ("tail", "Tail", "Tails and other dangling chains"),
+                ("breast", "Breasts", "Breast bones (one chain per breast)")]
 
 
 def _select_bones(context, names):
@@ -277,7 +278,7 @@ class RIGSMITH_OT_secondary_add(bpy.types.Operator):
 
 
 class RIGSMITH_OT_secondary_remove(bpy.types.Operator):
-    """Remove the selected bones (Pose Mode) from hair/tail"""
+    """Remove the selected bones (Pose Mode) from hair, tail and breasts"""
     bl_idname = "rigsmith.secondary_remove"
     bl_label = "Remove Selected Bones"
     bl_options = {'REGISTER', 'UNDO'}
@@ -297,12 +298,17 @@ class RIGSMITH_OT_secondary_remove(bpy.types.Operator):
 
 
 def _groups(st):
-    return [g for g, on in (("hair", st.dyn_hair), ("tail", st.dyn_tail)) if on]
+    return [g for g, on in (("hair", st.dyn_hair), ("tail", st.dyn_tail), ("breast", st.dyn_breast)) if on]
+
+
+def _group_params(st):
+    return {"breast": {"stiffness": st.dyn_breast_stiffness, "damping": st.dyn_breast_damping, "gravity": 0.0,
+                       "limit": st.dyn_breast_limit, "amount": st.dyn_breast_amount}}
 
 
 class RIGSMITH_OT_bake_dynamics(bpy.types.Operator):
-    """Simulate follow-through for hair/tail over the scene's frame range and key it.
-    Your own keys on the hair/tail controls are kept; re-bake after changing the animation"""
+    """Simulate follow-through for hair, tail and breasts over the scene's frame range and key it.
+    Your own keys on their controls are kept; re-bake after changing the animation"""
     bl_idname = "rigsmith.bake_dynamics"
     bl_label = "Bake Dynamics"
     bl_options = {'REGISTER', 'UNDO'}
@@ -319,13 +325,13 @@ class RIGSMITH_OT_bake_dynamics(bpy.types.Operator):
         n = dynamics.bake(ob, scene.frame_start, scene.frame_end,
                           st.dyn_stiffness, st.dyn_damping, st.dyn_gravity, _groups(st),
                           wind=st.dyn_wind, wind_dir=st.dyn_wind_dir, turbulence=st.dyn_turbulence,
-                          sway=st.dyn_sway, sway_speed=st.dyn_sway_speed)
+                          sway=st.dyn_sway, sway_speed=st.dyn_sway_speed, group_params=_group_params(st))
         self.report({'INFO'}, f"Baked {n} bones over frames {scene.frame_start}-{scene.frame_end}")
         return {'FINISHED'}
 
 
 class RIGSMITH_OT_clear_dynamics(bpy.types.Operator):
-    """Remove the baked hair/tail motion (your own keys stay)"""
+    """Remove the baked motion of the groups switched on above (your own keys stay)"""
     bl_idname = "rigsmith.clear_dynamics"
     bl_label = "Clear Dynamics"
     bl_options = {'REGISTER', 'UNDO'}

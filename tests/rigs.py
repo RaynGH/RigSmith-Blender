@@ -156,6 +156,9 @@ def xps(pelvis=True):
     extras = [("root ground", None, (0, 0, 0), (0, 0, 0.1), False),
               ("arm left elbow twist", "arm left shoulder 2", (0.4, 0, 1.45), (0.42, 0, 1.45), True),
               ("boob left 1", "spine upper", (0.08, -0.1, 1.35), (0.08, -0.15, 1.35), True),
+              ("boob left 2", "boob left 1", (0.08, -0.15, 1.35), (0.08, -0.17, 1.34), True),
+              ("boob right 1", "spine upper", (-0.08, -0.1, 1.35), (-0.08, -0.15, 1.35), True),
+              ("boob right 2", "boob right 1", (-0.08, -0.15, 1.35), (-0.08, -0.17, 1.34), True),
               ("head hair 1", "head neck upper", (0, 0.05, 1.8), (0, 0.1, 1.7), True),
               ("head eyebrow left", "head neck upper", (0.03, -0.09, 1.73), (0.05, -0.09, 1.73), True),
               ("head lip upper", "head neck upper", (0, -0.1, 1.62), (0, -0.11, 1.62), True)]

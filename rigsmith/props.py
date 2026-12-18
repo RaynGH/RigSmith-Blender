@@ -50,6 +50,19 @@ class RIGSMITH_PG_armature(bpy.types.PropertyGroup):
         description="Swishes per second")
     dyn_hair: BoolProperty(name="Hair", default=True, description="Simulate hair when baking")
     dyn_tail: BoolProperty(name="Tail", default=True, description="Simulate the tail when baking")
+    dyn_breast: BoolProperty(name="Breasts", default=True, description="Simulate the breasts when baking")
+    dyn_breast_stiffness: FloatProperty(
+        name="Firmness", default=0.3, min=0.02, max=1.0,
+        description="How fast the breasts spring back. Low = soft and slow, high = firm and quick")
+    dyn_breast_damping: FloatProperty(
+        name="Damping", default=0.15, min=0.0, max=1.0,
+        description="How quickly the bounce dies down. Low = keeps bouncing, high = settles at once")
+    dyn_breast_amount: FloatProperty(
+        name="Jiggle", default=1.0, min=0.0, soft_max=2.0, max=4.0,
+        description="Scales the whole motion: 0 = none, 1 = natural, 2 = exaggerated")
+    dyn_breast_limit: FloatProperty(
+        name="Limit", default=0.44, min=0.02, max=1.57, subtype='ANGLE',
+        description="The furthest the breasts can swing, before Jiggle scales it")
 
     def item(self, role):
         for it in self.mapping:

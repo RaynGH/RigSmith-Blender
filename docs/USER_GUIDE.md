@@ -13,7 +13,7 @@ It works **on top of** the model's own armature. The mesh and its weights are ne
 3. [The Rigsmith panel](#3-the-rigsmith-panel)
 4. [Body controls](#4-body-controls)
 5. [Arms and legs: IK/FK, snapping, foot roll](#5-arms-and-legs-ikfk-snapping-foot-roll)
-6. [Hair and tail](#6-hair-and-tail)
+6. [Hair, tail and breasts](#6-hair-tail-and-breasts)
 7. [Face](#7-face)
 8. [Effects: rim glow and bloom](#8-effects-rim-glow-and-bloom)
 9. [Everyday tools: Update, Reset, Remove](#9-everyday-tools-update-reset-remove)
@@ -60,7 +60,7 @@ bone plays which role, and fix any mistakes from the dropdowns before pressing *
 | **Rigsmith** (top) | Rig Character / Update Rig, Reset Pose, Reset Selected, Remove, and the detection result |
 | **Arms & Legs** | IK/FK slider per limb and the snap buttons |
 | **Face Expressions** | Every board expression, grouped (Brows, Eyes & Pupils, Mouth, Jaw, Teeth), Record / Reset, shape keys |
-| **Hair & Tail** | Before rigging: which bones count as hair/tail. After rigging: dynamics (bake, wind, tail sway) |
+| **Hair, Tail & Breasts** | Before rigging: which bones count as hair, tail or breasts. After rigging: dynamics (bake, wind, tail sway, breast jiggle) |
 | **Show** | Toggle groups of controls on and off |
 | **Bone Mapping** | Which original bone plays which role; editable (closed by default) |
 
@@ -110,13 +110,14 @@ is and the other mode takes over from that pose.
 
 ---
 
-## 6. Hair and tail
+## 6. Hair, tail and breasts
 
 **Before rigging**
-Rigsmith finds hair and tail bones by name (`hair`, `bangs`, `ponytail`, `braid`, `tail`, 髪, 尻尾…).
-The **Hair & Tail** section shows how many it found. To add bones it missed (a cape, a scarf, ears,
-a ponytail with an odd name): enter **Pose Mode**, select the bones, and press **+** next to Hair or
-Tail. **Remove Selected Bones** takes bones out. These buttons work *before* rigging; to change the
+Rigsmith finds hair and tail bones by name (`hair`, `bangs`, `ponytail`, `braid`, `tail`, 髪, 尻尾…),
+and breast bones too (`breast`, `boob`, `bust`, `pectoral`, 胸, おっぱい…, only bones with a left/right
+side, so the chest itself is never picked). The **Hair, Tail & Breasts** section shows how many it found.
+To add bones it missed (a cape, a scarf, ears, a ponytail with an odd name): enter **Pose Mode**, select
+the bones, and press **+** next to Hair, Tail or Breasts. **Remove Selected Bones** takes bones out. These buttons work *before* rigging; to change the
 hair/tail bones of a rigged character, press **Remove**, adjust, then **Rig Character** again (keys on
 controls are kept, since the controls get the same names).
 
@@ -127,15 +128,17 @@ controls are kept, since the controls get the same names).
 - **Hair base / hub:** if the model has a bone all the strands hang from, it gets a ring that moves
   all the hair at once.
 - **Tail master:** one ring at the tail's base that curls the whole tail.
-- **Detail controls:** one ring per hair or tail bone for fine tweaks. Turn on **Hair Detail** or
-  **Tail Detail** in **Show**.
+- **Breasts:** one ring floating just in front of each breast (orange, in **Breasts**). Rotate it to
+  lift, lower or turn that breast.
+- **Detail controls:** one ring per hair, tail or breast bone for fine tweaks. Turn on **Hair Detail**,
+  **Tail Detail** or **Breasts Detail** in **Show**.
 
 **Dynamics (follow-through)**
-Animate the character first, then in **Hair & Tail**:
+Animate the character first, then in **Hair, Tail & Breasts**:
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Hair / Tail** | on | Which groups get simulated |
+| **Hair / Tail / Breasts** | on | Which groups get simulated |
 | **Stiffness** | 0.25 | How quickly strands spring back to their posed direction. Low = floppy, high = stiff |
 | **Damping** | 0.50 | How fast the swinging dies down. Low = bouncy, high = settles fast |
 | **Gravity** | 0 | Extra droop while moving. The rest pose already hangs naturally, so 0 is usually right |
@@ -145,10 +148,23 @@ Animate the character first, then in **Hair & Tail**:
 | **Tail Sway → Strength** | 0 | The tail swishes on its own like a living tail. 0.5 gentle, 1 lively, 2 big lash |
 | **Tail Sway → Speed** | 0.5 | Swishes per second |
 
+Breasts have their own settings (wind and tail sway leave them alone):
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Firmness** | 0.30 | How fast they spring back. Low = soft and slow, high = firm and quick |
+| **Damping** | 0.15 | How fast the bounce dies down. Low = keeps bouncing, high = settles at once |
+| **Jiggle** | 1.0 | Scales the whole motion: 0 = none, 1 = natural, 2 = exaggerated (anime) |
+| **Limit** | 25° | The furthest they can swing on a big move, so a jump or a punch never flings them |
+
+A run or a jump bounces them; a hit or a sudden stop makes them overshoot and settle. As with hair,
+the motion comes from the body's movement, so a character standing still doesn't jiggle.
+
 Press **Bake Dynamics**. It simulates over the scene's frame range (shown above the button) and
 keys the result. Then play the animation.
 
-- **Your keys are safe:** the simulation goes onto hidden bones. Keys you set on hair/tail controls stay.
+- **Your keys are safe:** the simulation goes onto hidden bones. Keys you set on hair, tail and breast
+  controls stay.
 - **The bake is a snapshot:** if you change the animation, bake again. Each bake replaces the last.
 - **✕** next to Bake removes the simulation; **Ctrl+Z** undoes a bake.
 - With wind or sway on, 2 seconds are simulated *before* your first frame, so the motion is already

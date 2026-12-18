@@ -26,6 +26,7 @@ _JP = [
     ("親指", " thumb "), ("人差指", " index "), ("人指", " index "), ("中指", " middle "),
     ("薬指", " ring "), ("小指", " pinky "),
     ("尻尾", " tail "), ("しっぽ", " tail "), ("前髪", " bangs "), ("髪", " hair "),
+    ("おっぱい", " breast "), ("胸", " breast "), ("乳", " breast "),
     ("瞳", " pupil "), ("両目", " eyes "), ("ひじ", " elbow "), ("肘", " elbow "), ("ひざ", " knee "), ("膝", " knee "),
     ("捩", " twist "), ("左", " left "), ("右", " right "),
     ("腕", " arm "), ("手", " hand "), ("足", " leg "), ("肩", " shoulder "), ("首", " neck "),
