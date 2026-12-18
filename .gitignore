@@ -1,0 +1,4 @@
+# Build output and Python caches
+dist/
+__pycache__/
+*.pyc
