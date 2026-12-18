@@ -5,31 +5,31 @@ from mathutils import Vector
 
 from .. import face_board
 from ..core import parse_name
-from .common import TAG, Drive
+from .common import PHYSICS_TAG, TAG, Drive
 
 # Leaf helpers and rig-internal bones that never get a face control.
 _FACE_SKIP = {"end", "nub", "tip", "ik", "target", "pole", "ctrl", "mch", "wgt", "pupil", "pupils", "iris", "hitomi"}
 
 
-def _pick(b, head, H, secondary: set[str]) -> list[str]:
+def _pick(b, head, H, skip: set[str]) -> list[str]:
     """Face bones that get a dot.
 
     Skipped: body/eye/jaw bones (they have controls), anything in or under hair/tail, the pupils
     (they follow the eyes), helper hubs with 3+ children (moving one would drag a whole area), the
     child of a bone that already got a dot (game rips pair each face bone with a weighted helper
     child at the same spot; it follows its parent), and helpers sitting exactly on a mapped bone."""
-    blocked = set(b.R.values()) | set(b.d2c) | secondary
+    blocked = set(b.R.values()) | set(b.d2c) | skip
     for k in ("eye.L", "eye.R"):
         if k in b.R:
             blocked |= {c.name for c in b.eb(b.R[k]).children_recursive}
-    for n in secondary:
+    for n in skip:
         if n in b.arm.edit_bones:
             blocked |= {c.name for c in b.eb(n).children_recursive}
 
     picked, chosen = [], set()
     for eb in sorted(b.eb(head).children_recursive, key=lambda x: len(x.parent_recursive)):
         n = eb.name
-        if n in blocked or eb.get(TAG):
+        if n in blocked or eb.get(TAG) or eb.get(PHYSICS_TAG):  # PhysicsSmith's own bones too
             continue
         if set(parse_name(n).words) & _FACE_SKIP or len(eb.children) >= 3:
             continue
@@ -43,14 +43,14 @@ def _pick(b, head, H, secondary: set[str]) -> list[str]:
     return picked
 
 
-def build(b, secondary: set[str]):
+def build(b, skip: set[str]):
     head = b.R.get("head")
     if not head:
         return
     H, up, fwd = b.H, b.up, b.fwd
     left = up.cross(fwd)
     center = b.eb(head).head.copy()
-    picked = _pick(b, head, H, secondary)
+    picked = _pick(b, head, H, skip)
 
     heads = {n: b.eb(n).head.copy() for n in picked}
     for i, n in enumerate(picked, 1):

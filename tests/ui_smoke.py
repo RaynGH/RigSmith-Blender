@@ -68,9 +68,6 @@ try:
     draw_all(ctx, "detected")
     bpy.ops.rigsmith.rig_character()
     draw_all(ctx, "rigged")
-    from rigsmith import dynamics
-    dynamics.bake(ob, 1, 3, 0.25, 0.5, 0.0)
-    draw_all(ctx, "baked")
     effects.add_bloom(bpy.context.scene)
     ob["glow"], ob["glow_strength"], ob["glow_width"], ob["glow_color"] = 1.0, 3.0, 0.6, (1, .7, .1)
     draw_all(ctx, "effects on")

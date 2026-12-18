@@ -1,8 +1,8 @@
 # Rigsmith User Guide
 
 Rigsmith turns the skeleton that comes with a downloaded character (XPS, MMD, FBX/glTF game rips,
-VRChat, Mixamo, …) into an animator-friendly rig: IK/FK arms and legs, foot roll, hair and tail
-controls with baked follow-through, face controls and a face board for expressions.
+VRChat, Mixamo, …) into an animator-friendly rig: IK/FK arms and legs, foot roll, face controls and a face board for
+expressions. Hair, tail and breast physics are in the companion add-on **PhysicsSmith**.
 
 It works **on top of** the model's own armature. The mesh and its weights are never changed, and
 **Remove** puts the armature back exactly as it was.
@@ -13,7 +13,7 @@ It works **on top of** the model's own armature. The mesh and its weights are ne
 3. [The Rigsmith panel](#3-the-rigsmith-panel)
 4. [Body controls](#4-body-controls)
 5. [Arms and legs: IK/FK, snapping, foot roll](#5-arms-and-legs-ikfk-snapping-foot-roll)
-6. [Hair, tail and breasts](#6-hair-tail-and-breasts)
+6. [Hair, tail and breasts (PhysicsSmith)](#6-hair-tail-and-breasts)
 7. [Face](#7-face)
 8. [Effects: rim glow and bloom](#8-effects-rim-glow-and-bloom)
 9. [Everyday tools: Update, Reset, Remove](#9-everyday-tools-update-reset-remove)
@@ -41,7 +41,7 @@ It works **on top of** the model's own armature. The mesh and its weights are ne
 1. Import or open your character and **select its armature**.
 2. In the Rigsmith tab, press **Rig Character**.
 
-That's it. Rigsmith recognizes the skeleton, finds hair and tail bones, builds the controls and
+That's it. Rigsmith recognizes the skeleton, builds the controls and
 switches to Pose Mode.
 
 **Want to check first?** Press **Detect Only (check first)**. You'll see which naming style was
@@ -60,15 +60,14 @@ bone plays which role, and fix any mistakes from the dropdowns before pressing *
 | **Rigsmith** (top) | Rig Character / Update Rig, Reset Pose, Reset Selected, Remove, and the detection result |
 | **Arms & Legs** | IK/FK slider per limb and the snap buttons |
 | **Face Expressions** | Every board expression, grouped (Brows, Eyes & Pupils, Mouth, Jaw, Teeth), Record / Reset, shape keys |
-| **Hair, Tail & Breasts** | Before rigging: which bones count as hair, tail or breasts. After rigging: dynamics (bake, wind, tail sway, breast jiggle) |
 | **Show** | Toggle groups of controls on and off |
 | **Bone Mapping** | Which original bone plays which role; editable (closed by default) |
 
-**Colors:** blue = character's **left**, red = character's **right**, yellow = center. Hair controls
-are violet, tail controls pink, face board frames grey.
+**Colors:** blue = character's **left**, red = character's **right**, yellow = center. Face board
+frames are grey.
 
-**Show** toggles: Root, Torso, Face, Arms FK, Arms IK, Fingers, Legs FK, Legs IK, Face Board, Hair,
-Hair Detail, Tail, Tail Detail, Mechanism. *Hair Detail*, *Tail Detail* and *Mechanism* start hidden.
+**Show** toggles: Root, Torso, Face, Arms FK, Arms IK, Fingers, Legs FK, Legs IK, Face Board, Mechanism.
+*Mechanism* starts hidden.
 
 ---
 
@@ -76,7 +75,7 @@ Hair Detail, Tail, Tail Detail, Mechanism. *Hair Detail*, *Tail Detail* and *Mec
 
 | Control | Shape | What it does |
 |---|---|---|
-| **Root** | Big ring with arrows on the floor | Moves the whole character. Move the character with this, not by moving the object (see the hair note in §6). |
+| **Root** | Big ring with arrows on the floor | Moves the whole character. Move the character with this, not by moving the object (hair physics follow bones, not the object). |
 | **Torso** | Large ring at the hips | Moves the whole upper body. Legs in IK stay planted. |
 | **Hips** | Ring at the pelvis | Rotates the hips without dragging the spine. |
 | **Spine, neck, head** | Rings along the spine | FK rotation, one ring per bone. |
@@ -112,67 +111,15 @@ is and the other mode takes over from that pose.
 
 ## 6. Hair, tail and breasts
 
-**Before rigging**
-Rigsmith finds hair and tail bones by name (`hair`, `bangs`, `ponytail`, `braid`, `tail`, 髪, 尻尾…),
-and breast bones too (`breast`, `boob`, `bust`, `pectoral`, 胸, おっぱい…, only bones with a left/right
-side, so the chest itself is never picked). The **Hair, Tail & Breasts** section shows how many it found.
-To add bones it missed (a cape, a scarf, ears, a ponytail with an odd name): enter **Pose Mode**, select
-the bones, and press **+** next to Hair, Tail or Breasts. **Remove Selected Bones** takes bones out. These buttons work *before* rigging; to change the
-hair/tail bones of a rigged character, press **Remove**, adjust, then **Rig Character** again (keys on
-controls are kept, since the controls get the same names).
+Hair, tail and breast physics live in a separate add-on, **PhysicsSmith**: detection by bone name, hair
+region controls, a tail master, a control per breast, and baked follow-through with wind, tail sway and
+breast jiggle. Rigsmith builds the body and the face and leaves those bones alone. They keep following the
+head, hips and chest, and get no face dots. Add PhysicsSmith before or after rigging; Rigsmith's
+**Update Rig** and **Remove** leave it working.
 
-**Controls**
-- **Hair regions:** rings floating just outside the head: **Front**, **Left**, **Right**, **Back**
-  and **Top** (only the areas the model has hair in). Rotating one sweeps every strand in that area.
-  The rotation is spread down each strand, so hair curls instead of swinging stiffly from the root.
-- **Hair base / hub:** if the model has a bone all the strands hang from, it gets a ring that moves
-  all the hair at once.
-- **Tail master:** one ring at the tail's base that curls the whole tail.
-- **Breasts:** one ring floating just in front of each breast (orange, in **Breasts**). Rotate it to
-  lift, lower or turn that breast.
-- **Detail controls:** one ring per hair, tail or breast bone for fine tweaks. Turn on **Hair Detail**,
-  **Tail Detail** or **Breasts Detail** in **Show**.
-
-**Dynamics (follow-through)**
-Animate the character first, then in **Hair, Tail & Breasts**:
-
-| Setting | Default | What it does |
-|---|---|---|
-| **Hair / Tail / Breasts** | on | Which groups get simulated |
-| **Stiffness** | 0.25 | How quickly strands spring back to their posed direction. Low = floppy, high = stiff |
-| **Damping** | 0.50 | How fast the swinging dies down. Low = bouncy, high = settles fast |
-| **Gravity** | 0 | Extra droop while moving. The rest pose already hangs naturally, so 0 is usually right |
-| **Wind → Strength** | 0 | Wind on the hair (and a little on the tail). 0.5 = breeze, 1 = strong |
-| **Wind → Direction** | 0° | Where the wind comes from: 0° = into the face, 90° = from the character's left, 180° = from behind |
-| **Wind → Turbulence** | 0.5 | 0 = steady push; higher = gusts, and every strand flutters on its own |
-| **Tail Sway → Strength** | 0 | The tail swishes on its own like a living tail. 0.5 gentle, 1 lively, 2 big lash |
-| **Tail Sway → Speed** | 0.5 | Swishes per second |
-
-Breasts have their own settings (wind and tail sway leave them alone):
-
-| Setting | Default | What it does |
-|---|---|---|
-| **Firmness** | 0.30 | How fast they spring back. Low = soft and slow, high = firm and quick |
-| **Damping** | 0.15 | How fast the bounce dies down. Low = keeps bouncing, high = settles at once |
-| **Jiggle** | 1.0 | Scales the whole motion: 0 = none, 1 = natural, 2 = exaggerated (anime) |
-| **Limit** | 25° | The furthest they can swing on a big move, so a jump or a punch never flings them |
-
-A run or a jump bounces them; a hit or a sudden stop makes them overshoot and settle. As with hair,
-the motion comes from the body's movement, so a character standing still doesn't jiggle.
-
-Press **Bake Dynamics**. It simulates over the scene's frame range (shown above the button) and
-keys the result. Then play the animation.
-
-- **Your keys are safe:** the simulation goes onto hidden bones. Keys you set on hair, tail and breast
-  controls stay.
-- **The bake is a snapshot:** if you change the animation, bake again. Each bake replaces the last.
-- **✕** next to Bake removes the simulation; **Ctrl+Z** undoes a bake.
-- With wind or sway on, 2 seconds are simulated *before* your first frame, so the motion is already
-  going when the shot starts.
-- Works on a completely still character too: wind and sway need no body motion.
-
-**Limits:** hair can pass through the head or shoulders on big moves (no collision yet). Dynamics
-react to the rig's **Root** control, not to moving the whole object in Object Mode.
+**Rigged with an older Rigsmith (0.11 or before)?** Your hair controls and their baked motion keep working
+as they are. Pressing **Update Rig** removes them and their keys (Rigsmith asks first). After that,
+add the physics with PhysicsSmith.
 
 ---
 
@@ -278,10 +225,10 @@ It shows in **Material Preview** and **Rendered** view and in renders. **Strengt
 
 | Button | What it does |
 |---|---|
-| **Update Rig** | Rebuilds the rig with the current Rigsmith version (or after changing Bone Mapping / hair bones). Keeps your keys, your current pose (even unkeyed), IK/FK values, Show toggles and recorded expressions, and re-bakes dynamics if they were baked. |
+| **Update Rig** | Rebuilds the rig with the current Rigsmith version (or after changing Bone Mapping). Keeps your keys, your current pose (even unkeyed), IK/FK values, Show toggles and recorded expressions. On a rig from Rigsmith 0.11 or before it also removes the old hair/tail/breast controls (asks first). |
 | **Reset Pose** | Puts all controls back to rest. Keys are not deleted. |
 | **Reset Selected** | Same, for the selected controls only. |
-| **Remove** | Removes the control rig and restores the armature exactly. Asks first. Baked dynamics go with it. |
+| **Remove** | Removes the control rig and restores the armature exactly. Asks first. PhysicsSmith controls stay. |
 
 ---
 
@@ -294,7 +241,6 @@ It shows in **Material Preview** and **Rendered** view and in renders. **Strengt
 | **Warning: the model probably faces +Y** | Rotate the model 180° on Z so it faces the front view (Numpad 1), then rig. If it's already rigged: Remove, rotate, Rig Character. |
 | **The rig looks wrong after installing a new version** | Restart Blender, then press **Update Rig** on the character. |
 | **IK and FK controls both show / don't swap** | Scrub the timeline once; if it persists, press **Update Rig**. |
-| **Hair passes through the head** | Raise **Stiffness** or **Damping** and bake again. |
 | **An expression barely shows** | The model may have little geometry there (e.g. a painted mouth). Record your own pose for it, or use a shape key. |
 | **The model's own IK or physics stopped working** | Rigsmith switches off a model's own constraints on bones it controls (they would fight the controls). **Remove** switches them back on. |
 

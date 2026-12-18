@@ -3,7 +3,6 @@
 Rigsmith (main)          Rig Character / Update Rig, Reset Pose, status
   Arms & Legs            IK/FK sliders and snapping                       (rigged)
   Face Expressions       board channels grouped by area, record/reset, shape keys   (rigged)
-  Hair, Tail & Breasts   chain lists before rigging; dynamics after
   Show                   control collections                              (rigged)
   Bone Mapping           detection results, editable (closed by default)
 """
@@ -202,90 +201,6 @@ class RIGSMITH_PT_face(_RiggedSub, bpy.types.Panel):
         row.operator("rigsmith.link_shape_key", text="Link…", icon='LINKED')
 
 
-class RIGSMITH_PT_hair(_Sub, bpy.types.Panel):
-    bl_label = "Hair, Tail & Breasts"
-    bl_options = {'DEFAULT_CLOSED'}
-
-    @classmethod
-    def poll(cls, context):
-        ob = _armature(context)
-        if ob is None or not ob.data.rigsmith.detected:
-            return False
-        return not rig.has_rig(ob) or bool(rig.state_of(ob).get("dynamics"))
-
-    def draw(self, context):
-        ob = _armature(context)
-        if rig.has_rig(ob):
-            self.draw_dynamics(context, ob)
-        else:
-            self.draw_chains(ob)
-
-    def draw_chains(self, ob):
-        st = ob.data.rigsmith
-        layout = self.layout
-        counts = {}
-        for it in st.secondary:
-            counts[it.role] = counts.get(it.role, 0) + 1
-        col = layout.column(align=True)
-        for group, title in (("hair", "Hair"), ("tail", "Tail"), ("breast", "Breasts")):
-            row = col.row(align=True)
-            row.label(text=f"{title}: {counts.get(group, 0)} bones")
-            sub = row.row(align=True)
-            sub.enabled = counts.get(group, 0) > 0
-            sub.operator("rigsmith.secondary_select", text="", icon='RESTRICT_SELECT_OFF').group = group
-            row.operator("rigsmith.secondary_add", text="", icon='ADD').group = group
-        layout.operator("rigsmith.secondary_remove", icon='REMOVE')
-        if ob.mode != 'POSE':
-            layout.label(text="Pose Mode: select bones, then + or Remove", icon='INFO')
-
-    def draw_dynamics(self, context, ob):
-        st = ob.data.rigsmith
-        groups = {g for g, _, _ in rig.state_of(ob).get("dynamics", [])}
-        layout = self.layout
-        row = layout.row(align=True)
-        if "hair" in groups:
-            row.prop(st, "dyn_hair", toggle=True)
-        if "tail" in groups:
-            row.prop(st, "dyn_tail", toggle=True)
-        if "breast" in groups:
-            row.prop(st, "dyn_breast", toggle=True)
-        strands = groups & {"hair", "tail"}
-        if strands:
-            col = layout.column(align=True)
-            if "breast" in groups:
-                col.label(text=" & ".join(g.title() for g in ("hair", "tail") if g in strands))
-            col.prop(st, "dyn_stiffness", slider=True)
-            col.prop(st, "dyn_damping", slider=True)
-            col.prop(st, "dyn_gravity", slider=True)
-
-            col = layout.column(align=True)
-            col.label(text="Wind", icon='FORCE_WIND')
-            col.prop(st, "dyn_wind", slider=True, text="Strength")
-            sub = col.column(align=True)
-            sub.active = st.dyn_wind > 0
-            sub.prop(st, "dyn_wind_dir")
-            sub.prop(st, "dyn_turbulence", slider=True)
-        if "breast" in groups:
-            col = layout.column(align=True)
-            col.label(text="Breasts")
-            col.prop(st, "dyn_breast_stiffness", slider=True)
-            col.prop(st, "dyn_breast_damping", slider=True)
-            col.prop(st, "dyn_breast_amount", slider=True)
-            col.prop(st, "dyn_breast_limit")
-        if "tail" in groups:
-            col = layout.column(align=True)
-            col.label(text="Tail Sway (idle motion)", icon='MOD_WAVE')
-            col.prop(st, "dyn_sway", slider=True, text="Strength")
-            sub = col.column(align=True)
-            sub.active = st.dyn_sway > 0
-            sub.prop(st, "dyn_sway_speed", text="Speed")
-        layout.label(text=f"Frames {context.scene.frame_start}–{context.scene.frame_end} (scene range)")
-        row = layout.row(align=True)
-        row.scale_y = 1.2
-        row.operator("rigsmith.bake_dynamics", icon='PHYSICS')
-        row.operator("rigsmith.clear_dynamics", text="", icon='X')
-
-
 class RIGSMITH_PT_show(_RiggedSub, bpy.types.Panel):
     bl_label = "Show"
 
@@ -344,7 +259,7 @@ class RIGSMITH_PT_mapping(_Sub, bpy.types.Panel):
 
 
 # Sub-panels show in registration order.
-classes = (RIGSMITH_PT_main, RIGSMITH_PT_limbs, RIGSMITH_PT_face, RIGSMITH_PT_hair, RIGSMITH_PT_show,
+classes = (RIGSMITH_PT_main, RIGSMITH_PT_limbs, RIGSMITH_PT_face, RIGSMITH_PT_show,
            RIGSMITH_PT_mapping)
 
 

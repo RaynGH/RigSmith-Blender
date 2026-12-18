@@ -7,9 +7,9 @@ from mathutils import Matrix
 from .. import face_board, widgets
 from ..core import REQUIRED, map_skeleton
 from .builder import Builder
-from .common import (COLLECTIONS, DEFAULT_IK, JAW_EXPR, LIMBS, PALETTE, ROOT, STATE_KEY, TAG, add_driver,
-                     armature_bones, bone_path, has_rig, ik_prop, mapping_of, prop_var, refresh, save_state,
-                     secondary_of, state_of)
+from .common import (COLLECTIONS, DEFAULT_IK, JAW_EXPR, LEGACY_COLLECTIONS, LEGACY_PHYSICS, LIMBS, PALETTE, ROOT,
+                     STATE_KEY, TAG, add_driver, armature_bones, bone_path, has_rig, ik_prop, mapping_of,
+                     physics_bones, prop_var, refresh, save_state, state_of)
 
 
 def _collection(arm, key):
@@ -118,16 +118,16 @@ def generate(ob) -> list[str]:
         raise ValueError("Map these bones first: " + ", ".join(missing))
     if has_rig(ob):
         raise ValueError("This armature already has a Rigsmith rig. Remove it first.")
-    secondary = secondary_of(ob)
+    skip = physics_bones(ob)
 
     state = {"muted": [], "hidden": [], "show_in_front": ob.show_in_front}
-    _take_over(ob, set(R.values()) | {n for names in secondary.values() for n in names}, state)
+    _take_over(ob, set(R.values()), state)
 
     prev_mode = ob.mode
     bpy.ops.object.mode_set(mode='EDIT')
     b = Builder(ob, R)
     try:
-        b.build(secondary)
+        b.build(skip)
     finally:
         bpy.ops.object.mode_set(mode='OBJECT')
     _take_over(ob, b.face, state)  # face bones are only known after the build
@@ -137,7 +137,6 @@ def generate(ob) -> list[str]:
     ob.show_in_front = True
     state.update({
         "top_level": b.top_level,
-        "dynamics": [list(d) for d in b.dynamics],
         "up": list(b.up), "fwd": list(b.fwd),  # armature space; wind direction, face expressions
         "face": b.face_info,
         "jaw_expr": JAW_EXPR if JAW_EXPR in ob.data.bones else None,
@@ -151,10 +150,24 @@ def generate(ob) -> list[str]:
     return []
 
 
+def _drop_legacy_physics_keys(ob):
+    """Keys on the hair/tail/breast bones of a rig built before 0.12 (they go with the rig)."""
+    ad = ob.animation_data
+    if ad is None or ad.action is None:
+        return
+    try:  # Blender 4.4+: layered actions
+        from bpy_extras import anim_utils
+        cb = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+        fcs = cb.fcurves if cb is not None else None
+    except (ImportError, AttributeError):
+        fcs = ad.action.fcurves
+    for fc in [fc for fc in (fcs or []) if fc.data_path.startswith(tuple(f'pose.bones["{p}' for p in LEGACY_PHYSICS))]:
+        fcs.remove(fc)
+
+
 def remove(ob):
-    from .. import dynamics
     state = state_of(ob)
-    dynamics.clear(ob)
+    _drop_legacy_physics_keys(ob)
     face_board.unlink_shape_keys(ob, state)
     if ob.animation_data:
         for fc in list(ob.animation_data.drivers):
@@ -184,7 +197,7 @@ def remove(ob):
     for eb in [eb for eb in ebs if eb.get(TAG)]:
         ebs.remove(eb)
     bpy.ops.object.mode_set(mode='OBJECT')
-    for name, _ in COLLECTIONS.values():
+    for name in [n for n, _ in COLLECTIONS.values()] + list(LEGACY_COLLECTIONS):
         coll = ob.data.collections_all.get(name)
         if coll is not None:
             ob.data.collections.remove(coll)
@@ -198,22 +211,19 @@ def _controls(ob):
     return [pb for pb in ob.pose.bones if pb.name.startswith("RS_") and not pb.name.startswith("RS_MCH")]
 
 
-def update(ob) -> bool:
+def update(ob):
     """Rebuild the rig in place (after updating Rigsmith or editing the mapping).
 
     The character looks the same before and after: keys on controls survive (Blender stores them by
     bone name and the rebuilt controls have the same names), the current frame is re-evaluated so
     they show at once, and then every control's pose as it was on screen is put back, including
-    unkeyed tweaks. IK/FK slider values and Show toggles are carried over too.
-    Returns True if dynamics were baked, so the caller can re-bake."""
-    from .. import dynamics
+    unkeyed tweaks. IK/FK slider values and Show toggles are carried over too."""
     root = ob.pose.bones[ROOT]
     props = {k: root[k] for k in root.keys() if k.startswith("ik_")}
     pose = {pb.name: (pb.rotation_mode, pb.location.copy(), pb.rotation_quaternion.copy(),
                       pb.rotation_euler.copy(), tuple(pb.rotation_axis_angle), pb.scale.copy())
             for pb in _controls(ob)}
     shown = {c.name: c.is_visible for c in ob.data.collections_all if c.name.startswith("RS ")}
-    baked = dynamics.has_bake(ob)
     mode = ob.mode
     remove(ob)
     # Refresh detection messages with the current rules, without touching the (possibly hand-edited) mapping.
@@ -251,7 +261,6 @@ def update(ob) -> bool:
     refresh(ob)
     if mode == 'OBJECT' and ob.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
-    return baked
 
 
 def reset_pose(ob, selected_only=False):

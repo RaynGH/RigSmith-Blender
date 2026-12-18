@@ -1,8 +1,8 @@
 import bpy
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
-from . import dynamics, face_board, rig
-from .core import find_secondary, map_skeleton
+from . import face_board, rig
+from .core import map_skeleton
 from .rig import armature_bones
 
 def _armature_poll(context):
@@ -35,7 +35,7 @@ class RIGSMITH_OT_detect_skeleton(bpy.types.Operator):
 
 
 def detect(ob):
-    """Map the skeleton and find hair/tail chains; store both on the armature."""
+    """Map the skeleton and store the mapping on the armature."""
     result = map_skeleton(armature_bones(ob))
     st = ob.data.rigsmith
     st.mapping.clear()
@@ -51,13 +51,6 @@ def detect(ob):
         st.notes.add().text = n
     st.convention = result.convention
     st.detected = True
-
-    st.secondary.clear()
-    mapped = {b for b in result.roles.values() if b}
-    for group, names in find_secondary(armature_bones(ob), mapped).items():
-        for n in names:
-            it = st.secondary.add()
-            it.role, it.bone = group, n
     return result
 
 
@@ -86,7 +79,7 @@ class RIGSMITH_OT_rig_character(bpy.types.Operator):
 
 class RIGSMITH_OT_update_rig(bpy.types.Operator):
     """Rebuild the control rig in place (after updating Rigsmith or changing the mapping).
-    Keys on the controls are kept, and baked dynamics are re-baked"""
+    Keys on the controls are kept"""
     bl_idname = "rigsmith.update_rig"
     bl_label = "Update Rig"
     bl_options = {'REGISTER', 'UNDO'}
@@ -95,16 +88,22 @@ class RIGSMITH_OT_update_rig(bpy.types.Operator):
     def poll(cls, context):
         return _armature_poll(context) and rig.has_rig(context.active_object)
 
+    def invoke(self, context, event):
+        if rig.legacy_physics(context.active_object):
+            return context.window_manager.invoke_confirm(
+                self, event, title="Update Rig", icon='WARNING', confirm_text="Update",
+                message="This rig still has hair/tail/breast controls from an older Rigsmith. Physics now "
+                        "lives in the PhysicsSmith add-on, so updating removes those controls and their keys.")
+        return self.execute(context)
+
     def execute(self, context):
         ob = context.active_object
         try:
-            rebake = rig.update(ob)
+            rig.update(ob)
         except ValueError as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-        if rebake:
-            bpy.ops.rigsmith.bake_dynamics()
-        self.report({'INFO'}, "Rig updated" + (" and dynamics re-baked" if rebake else ""))
+        self.report({'INFO'}, "Rig updated")
         return {'FINISHED'}
 
 
@@ -212,137 +211,6 @@ class RIGSMITH_OT_snap_ik_fk(bpy.types.Operator):
         except KeyError as e:
             self.report({'WARNING'}, f"This limb has no rig: {e}")
             return {'CANCELLED'}
-        return {'FINISHED'}
-
-
-_GROUP_ITEMS = [("hair", "Hair", "Hair strands"), ("tail", "Tail", "Tails and other dangling chains"),
-                ("breast", "Breasts", "Breast bones (one chain per breast)")]
-
-
-def _select_bones(context, names):
-    ob = context.active_object
-    if ob.mode != 'POSE':
-        bpy.ops.object.mode_set(mode='POSE')
-    names = set(names)
-    for b in ob.data.bones:
-        b.select = b.name in names
-        if b.name in names:
-            b.hide = False
-
-
-class RIGSMITH_OT_secondary_select(bpy.types.Operator):
-    """Select this group's bones in Pose Mode"""
-    bl_idname = "rigsmith.secondary_select"
-    bl_label = "Select Chain Bones"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    group: EnumProperty(items=_GROUP_ITEMS)
-
-    @classmethod
-    def poll(cls, context):
-        return _armature_poll(context)
-
-    def execute(self, context):
-        st = context.active_object.data.rigsmith
-        _select_bones(context, [it.bone for it in st.secondary if it.role == self.group])
-        return {'FINISHED'}
-
-
-class RIGSMITH_OT_secondary_add(bpy.types.Operator):
-    """Add the selected bones (Pose Mode) to this group, e.g. a cape or ponytail the names didn't reveal"""
-    bl_idname = "rigsmith.secondary_add"
-    bl_label = "Add Selected Bones"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    group: EnumProperty(items=_GROUP_ITEMS)
-
-    @classmethod
-    def poll(cls, context):
-        ob = context.active_object
-        return _armature_poll(context) and ob.mode == 'POSE' and not rig.has_rig(ob)
-
-    def execute(self, context):
-        ob = context.active_object
-        st = ob.data.rigsmith
-        mapped = {it.bone for it in st.mapping if it.bone}
-        have = {it.bone for it in st.secondary}
-        added = 0
-        for pb in context.selected_pose_bones or []:
-            if pb.name in mapped or pb.name in have or pb.name.startswith("RS_"):
-                continue
-            it = st.secondary.add()
-            it.role, it.bone = self.group, pb.name
-            added += 1
-        self.report({'INFO'}, f"Added {added} bone(s) to {self.group}")
-        return {'FINISHED'}
-
-
-class RIGSMITH_OT_secondary_remove(bpy.types.Operator):
-    """Remove the selected bones (Pose Mode) from hair, tail and breasts"""
-    bl_idname = "rigsmith.secondary_remove"
-    bl_label = "Remove Selected Bones"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        ob = context.active_object
-        return _armature_poll(context) and ob.mode == 'POSE' and not rig.has_rig(ob)
-
-    def execute(self, context):
-        st = context.active_object.data.rigsmith
-        sel = {pb.name for pb in context.selected_pose_bones or []}
-        for i in reversed(range(len(st.secondary))):
-            if st.secondary[i].bone in sel:
-                st.secondary.remove(i)
-        return {'FINISHED'}
-
-
-def _groups(st):
-    return [g for g, on in (("hair", st.dyn_hair), ("tail", st.dyn_tail), ("breast", st.dyn_breast)) if on]
-
-
-def _group_params(st):
-    return {"breast": {"stiffness": st.dyn_breast_stiffness, "damping": st.dyn_breast_damping, "gravity": 0.0,
-                       "limit": st.dyn_breast_limit, "amount": st.dyn_breast_amount}}
-
-
-class RIGSMITH_OT_bake_dynamics(bpy.types.Operator):
-    """Simulate follow-through for hair, tail and breasts over the scene's frame range and key it.
-    Your own keys on their controls are kept; re-bake after changing the animation"""
-    bl_idname = "rigsmith.bake_dynamics"
-    bl_label = "Bake Dynamics"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        ob = context.active_object
-        return _armature_poll(context) and rig.has_rig(ob) and bool(rig.state_of(ob).get("dynamics"))
-
-    def execute(self, context):
-        ob = context.active_object
-        st = ob.data.rigsmith
-        scene = context.scene
-        n = dynamics.bake(ob, scene.frame_start, scene.frame_end,
-                          st.dyn_stiffness, st.dyn_damping, st.dyn_gravity, _groups(st),
-                          wind=st.dyn_wind, wind_dir=st.dyn_wind_dir, turbulence=st.dyn_turbulence,
-                          sway=st.dyn_sway, sway_speed=st.dyn_sway_speed, group_params=_group_params(st))
-        self.report({'INFO'}, f"Baked {n} bones over frames {scene.frame_start}-{scene.frame_end}")
-        return {'FINISHED'}
-
-
-class RIGSMITH_OT_clear_dynamics(bpy.types.Operator):
-    """Remove the baked motion of the groups switched on above (your own keys stay)"""
-    bl_idname = "rigsmith.clear_dynamics"
-    bl_label = "Clear Dynamics"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        return _armature_poll(context) and rig.has_rig(context.active_object)
-
-    def execute(self, context):
-        ob = context.active_object
-        dynamics.clear(ob, _groups(ob.data.rigsmith))
         return {'FINISHED'}
 
 
@@ -468,9 +336,7 @@ classes = (RIGSMITH_OT_record_expression, RIGSMITH_OT_reset_expression, RIGSMITH
            RIGSMITH_OT_link_shape_key,
            RIGSMITH_OT_detect_skeleton, RIGSMITH_OT_select_bone, RIGSMITH_OT_select_mapped,
            RIGSMITH_OT_rig_character, RIGSMITH_OT_update_rig, RIGSMITH_OT_reset_pose,
-           RIGSMITH_OT_remove_rig, RIGSMITH_OT_snap_ik_fk,
-           RIGSMITH_OT_secondary_select, RIGSMITH_OT_secondary_add, RIGSMITH_OT_secondary_remove,
-           RIGSMITH_OT_bake_dynamics, RIGSMITH_OT_clear_dynamics)
+           RIGSMITH_OT_remove_rig, RIGSMITH_OT_snap_ik_fk)
 
 
 def register():

@@ -1,7 +1,7 @@
-"""Secondary chains: bones that should swing and lag behind the body (hair, tails, breasts).
+"""Hair, tail and breast bones, found by name.
 
-Found by name; the user can add or remove bones in the panel for anything else
-(capes, skirts, ears, accessories).
+Rigsmith doesn't rig these: their physics and controls live in the PhysicsSmith add-on. Rigsmith only
+needs to know them so it gives no face dots on or under them (hair hangs from the head).
 """
 from __future__ import annotations
 

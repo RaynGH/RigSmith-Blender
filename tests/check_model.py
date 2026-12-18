@@ -64,10 +64,9 @@ for w in st.warnings:
 missing = [r for r in REQUIRED if r not in R]
 if missing:
     problem("missing core bones: " + ", ".join(missing))
-groups = {}
-for it in st.secondary:
-    groups.setdefault(it.role, []).append(it.bone)
-say("Hair/tail: " + (", ".join(f"{g} {len(v)}" for g, v in groups.items()) or "none"))
+from rigsmith.core import find_secondary  # noqa: E402
+groups = find_secondary(rig.armature_bones(ob), set(R.values()))
+say("Left to PhysicsSmith: " + (", ".join(f"{g} {len(v)}" for g, v in groups.items()) or "none"))
 if missing:
     print("\nCannot build the rig until those bones are mapped.")
     sys.exit(1)

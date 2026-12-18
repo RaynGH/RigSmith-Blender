@@ -1,6 +1,6 @@
 """The edit-mode builder: creates every Rigsmith bone and records what generate() must wire up.
 
-The body (root, torso, spine, neck, head, jaw, eyes) is built here; limbs, hair/tail and the face
+The body (root, torso, spine, neck, head, jaw, eyes) is built here; limbs and the face
 live in their own modules and use the helpers below.
 """
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 from mathutils import Vector
 
 from .common import JAW_EXPR, ROOT, TAG, Ctrl, Drive, Track, same_rest
-from . import face, limbs, secondary
+from . import face, limbs
 
 
 class Builder:
@@ -26,7 +26,6 @@ class Builder:
         self.visibility = []
         self.roll_ctrls: list[str] = []
         self.top_level: list[str] = []
-        self.dynamics: list[tuple[str, str, str]] = []  # (group, dyn bone, its control), parents first
         self.face: list[str] = []  # original face bones that got a dot control
         self.face_info: dict[str, list[str]] = {}  # original face bone -> [dot control, expr bone]
         self.knobs: dict[str, list] = {}  # board knob -> [kind "1d"/"2d", range]
@@ -107,15 +106,15 @@ class Builder:
         self.fwd = fwd.normalized() if fwd.length > 1e-6 else (inv @ Vector((0, -1, 0))).normalized()
         self.up = up
 
-    def build(self, groups: dict[str, list[str]]):
+    def build(self, skip: set[str]):
+        """skip: hair/tail/breast bones, left to PhysicsSmith (no face dots on or under them)."""
         self.measure()
         self.build_body()
         self.build_eyes()
         for s in "LR":
             limbs.build(self, "arm", s)
             limbs.build(self, "leg", s)
-        secondary.build(self, groups)
-        face.build(self, {n for names in groups.values() for n in names})
+        face.build(self, skip)
 
     def build_body(self):
         R, H, up = self.R, self.H, self.up

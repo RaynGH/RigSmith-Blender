@@ -8,7 +8,7 @@ from typing import NamedTuple
 import bpy
 from mathutils import Vector
 
-from ..core import BoneInfo
+from ..core import BoneInfo, find_secondary
 
 ROOT = "RS_root"
 STATE_KEY = "rigsmith_state"
@@ -32,17 +32,15 @@ COLLECTIONS = {
     "leg_fk": ("RS Legs FK", True),
     "leg_ik": ("RS Legs IK", True),
     "face_board": ("RS Face Board", True),
-    "hair": ("RS Hair", True),
-    "hair_detail": ("RS Hair Detail", False),
-    "tail": ("RS Tail", True),
-    "tail_detail": ("RS Tail Detail", False),
-    "breast": ("RS Breasts", True),
-    "breast_detail": ("RS Breasts Detail", False),
     "mch": ("RS Mechanism", False),
 }
-# Sides: blue, red, yellow. Secondary chains: violet hair, pink tail, orange breasts. Board frames: grey.
-PALETTE = {"L": 'THEME04', "R": 'THEME01', None: 'THEME09', "hair": 'THEME06', "tail": 'THEME05',
-           "breast": 'THEME02', "board": 'THEME13'}
+# Collections of rigs built before 0.12, when hair/tail/breasts were part of Rigsmith (removed with the rig).
+LEGACY_COLLECTIONS = ("RS Hair", "RS Hair Detail", "RS Tail", "RS Tail Detail", "RS Breasts", "RS Breasts Detail")
+LEGACY_PHYSICS = ("RS_hair_", "RS_tail_", "RS_breast_", "RS_MCH_hair_", "RS_MCH_tail_", "RS_MCH_breast_")
+# Bones the PhysicsSmith add-on adds carry this tag; Rigsmith leaves them alone.
+PHYSICS_TAG = "physicssmith"
+# Sides: blue, red, yellow. Board frames: grey.
+PALETTE = {"L": 'THEME04', "R": 'THEME01', None: 'THEME09', "board": 'THEME13'}
 
 
 # --- named records the builder collects in edit mode and generate() applies afterwards -------
@@ -114,15 +112,20 @@ def mapping_of(ob) -> dict[str, str]:
     return {it.role: it.bone for it in ob.data.rigsmith.mapping if it.bone and it.bone in bones}
 
 
-def secondary_of(ob) -> dict[str, list[str]]:
-    """group -> bones, excluding anything also mapped as a body bone."""
-    bones = ob.data.bones
+def physics_bones(ob) -> set[str]:
+    """Hair, tail and breast bones (by name), and anything PhysicsSmith set up: Rigsmith leaves these
+    to PhysicsSmith, and gives no face dots on or under them."""
     mapped = set(mapping_of(ob).values())
-    out: dict[str, list[str]] = {}
-    for it in ob.data.rigsmith.secondary:
-        if it.bone in bones and it.bone not in mapped and it.bone not in out.get(it.role, []):
-            out.setdefault(it.role, []).append(it.bone)
-    return out
+    out = {n for names in find_secondary(armature_bones(ob), mapped).values() for n in names}
+    for pb in ob.pose.bones:
+        if pb.bone.get(PHYSICS_TAG) or any(c.name.startswith("PS ") for c in pb.constraints):
+            out.add(pb.name)
+    return out - mapped
+
+
+def legacy_physics(ob) -> bool:
+    """A rig built before 0.12 still carries Rigsmith's own hair/tail/breast controls."""
+    return ob is not None and any(b.name.startswith(LEGACY_PHYSICS) for b in ob.data.bones)
 
 
 def state_of(ob) -> dict:
