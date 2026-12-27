@@ -70,16 +70,31 @@ class PHYSICSSMITH_PG_armature(bpy.types.PropertyGroup):
                            "limit": self.breast_limit, "amount": self.breast_amount, "roots_only": True}}
 
 
-classes = (PHYSICSSMITH_PG_chain_bone, PHYSICSSMITH_PG_armature)
+class PHYSICSSMITH_PG_parts(bpy.types.PropertyGroup):
+    """On each mesh object: where new goo strands may stick."""
+    part: StringProperty(
+        name="Part", description="Only stick to this vertex group, such as a hand or one you painted. "
+                                  "Redder weight paint gets more strands. Empty = wherever the surfaces touch")
+    part_2: StringProperty(
+        name="Second Part", description="The other end, when both are on the same mesh. "
+                                         "Redder weight paint gets more strands")
+    children: BoolProperty(
+        name="With Child Bones", default=True,
+        description="Include the bones below it: a hand with its fingers. Off = exactly the picked group")
+
+
+classes = (PHYSICSSMITH_PG_chain_bone, PHYSICSSMITH_PG_armature, PHYSICSSMITH_PG_parts)
 
 
 def register():
     for c in classes:
         bpy.utils.register_class(c)
     bpy.types.Armature.physicssmith = PointerProperty(type=PHYSICSSMITH_PG_armature)
+    bpy.types.Object.physicssmith_parts = PointerProperty(type=PHYSICSSMITH_PG_parts)
 
 
 def unregister():
+    del bpy.types.Object.physicssmith_parts
     del bpy.types.Armature.physicssmith
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

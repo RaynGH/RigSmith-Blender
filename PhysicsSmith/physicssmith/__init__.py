@@ -8,6 +8,7 @@ Layout:
     props.py       data stored on each armature (chain bones, bake settings)
     rig.py         build / remove the controls
     dynamics.py    the simulation and bake
+    goo.py         sticky strands between two surfaces (geometry nodes) and their material
     operators.py   Blender commands
     ui.py          sidebar panel (3D Viewport > N > PhysicsSmith)
 """

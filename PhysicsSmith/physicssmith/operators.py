@@ -1,8 +1,8 @@
 """PhysicsSmith commands."""
 import bpy
-from bpy.props import BoolProperty, EnumProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty
 
-from . import dynamics, rig
+from . import dynamics, goo, rig
 from .core import TITLES
 
 _GROUP_ITEMS = [("hair", "Hair", "Hair strands"), ("tail", "Tail", "Tails and other dangling chains"),
@@ -233,9 +233,167 @@ class PHYSICSSMITH_OT_clear(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _patches(me):
+    """The selected faces as separate connected groups."""
+    faces = {p.index: p.vertices[:] for p in me.polygons if p.select}
+    owner: dict[int, int] = {}
+
+    def find(v):
+        while owner.setdefault(v, v) != v:
+            owner[v] = owner[owner[v]]
+            v = owner[v]
+        return v
+    for vs in faces.values():
+        for v in vs[1:]:
+            owner[find(v)] = find(vs[0])
+    groups: dict[int, list[int]] = {}
+    for i, vs in faces.items():
+        groups.setdefault(find(vs[0]), []).append(i)
+    return list(groups.values())
+
+
+class PHYSICSSMITH_OT_goo_add(bpy.types.Operator):
+    """Stretch clear, sticky strands between two surfaces, starting on the current frame.
+    Select two mesh objects where they touch, one mesh with two parts picked above, or two separate patches
+    of faces on one mesh in Edit Mode"""
+    bl_idname = "physicssmith.goo_add"
+    bl_label = "Add Goo Strands"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    count: IntProperty(name="Strands", default=24, min=1, soft_max=100, max=500,
+                       description="How many strands. Fewer is faster")
+    reach: FloatProperty(name="Reach", default=0.0, min=0.0, subtype='DISTANCE',
+                         description="Stick wherever two objects are this close. 0 = work it out from how they touch")
+    seed: IntProperty(name="Seed", default=0, min=0, description="A different arrangement of strands")
+
+    @classmethod
+    def poll(cls, context):
+        obs = goo.sources(context)
+        if context.mode == 'EDIT_MESH' or (context.mode == 'OBJECT' and len(obs) == 2):
+            return True
+        if context.mode == 'OBJECT' and len(obs) == 1:
+            pick = obs[0].physicssmith_parts
+            if pick.part and pick.part_2:
+                return True
+            cls.poll_message_set("Pick two parts of this mesh, or select a second mesh")
+            return False
+        cls.poll_message_set("Select one or two mesh objects in Object Mode, or two patches of faces in Edit Mode")
+        return False
+
+    def execute(self, context):
+        editing = context.mode == 'EDIT_MESH'
+        try:
+            if editing:
+                ob = context.active_object
+                bpy.ops.object.mode_set(mode='OBJECT')
+                found = _patches(ob.data)
+                if len(found) != 2:
+                    raise ValueError(f"Select exactly two separate patches of faces ({len(found)} selected)")
+                a, b = (goo.Surface(ob, p) for p in found)
+            else:
+                a, b = goo.surfaces(goo.sources(context))
+            new = goo.create(context, a, b, self.count, self.reach, self.seed, patches=editing)
+        except ValueError as e:
+            if editing:
+                bpy.ops.object.mode_set(mode='EDIT')
+            self.report({'ERROR'}, str(e))
+            return {'CANCELLED'}
+        for o in context.selected_objects:
+            o.select_set(False)
+        new.select_set(True)
+        context.view_layer.objects.active = new
+        self.report({'INFO'}, f"{len(new.data.vertices) // 2} strands stuck on frame {context.scene.frame_current}. "
+                              "Move the surfaces apart and play from the start")
+        return {'FINISHED'}
+
+
+class PHYSICSSMITH_OT_goo_bake(bpy.types.Operator):
+    """Store the strands' motion over the scene's frame range, so scrubbing and renders always match.
+    Bake again after changing the animation or the settings"""
+    bl_idname = "physicssmith.goo_bake"
+    bl_label = "Bake Goo"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return goo.modifier(context.active_object) is not None
+
+    def execute(self, context):
+        goo.bake(context, context.active_object)
+        self.report({'INFO'}, f"Goo baked over frames {context.scene.frame_start}-{context.scene.frame_end}")
+        return {'FINISHED'}
+
+
+class PHYSICSSMITH_OT_goo_clear(bpy.types.Operator):
+    """Remove the goo's bake, so it plays live again"""
+    bl_idname = "physicssmith.goo_clear"
+    bl_label = "Clear Goo Bake"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return goo.modifier(context.active_object) is not None
+
+    def execute(self, context):
+        goo.clear_bake(context.active_object)
+        return {'FINISHED'}
+
+
+class PHYSICSSMITH_OT_goo_restart(bpy.types.Operator):
+    """Forget the motion played so far and go back to the start frame, ready to play with the current settings.
+    Clears the goo's bake. Settings stay as they are"""
+    bl_idname = "physicssmith.goo_restart"
+    bl_label = "Restart Motion"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return goo.modifier(context.active_object) is not None
+
+    def execute(self, context):
+        goo.restart(context, context.active_object)
+        self.report({'INFO'}, "Goo restarted. Press Play")
+        return {'FINISHED'}
+
+
+class PHYSICSSMITH_OT_goo_look(bpy.types.Operator):
+    """This goo was made with the older material, which only tints what's behind it. Give it the newer one, with a
+    Visibility setting. Keeps the tint and the motion"""
+    bl_idname = "physicssmith.goo_look"
+    bl_label = "Make Easier to See"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return goo.modifier(context.active_object) is not None
+
+    def execute(self, context):
+        goo.update_look(goo.modifier(context.active_object))
+        return {'FINISHED'}
+
+
+class PHYSICSSMITH_OT_goo_reset(bpy.types.Operator):
+    """Put every goo setting and the tint back to how they were when the goo was added, and restart the motion.
+    Removes keyframes on those settings and clears the goo's bake. The strands stay stuck where they are"""
+    bl_idname = "physicssmith.goo_reset"
+    bl_label = "Reset Settings"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return goo.modifier(context.active_object) is not None
+
+    def execute(self, context):
+        goo.reset(context, context.active_object)
+        self.report({'INFO'}, "Goo settings reset. Press Play")
+        return {'FINISHED'}
+
+
 classes = (PHYSICSSMITH_OT_detect, PHYSICSSMITH_OT_select_chain, PHYSICSSMITH_OT_add_bones,
            PHYSICSSMITH_OT_remove_bones, PHYSICSSMITH_OT_build, PHYSICSSMITH_OT_remove, PHYSICSSMITH_OT_reset_pose,
-           PHYSICSSMITH_OT_bake, PHYSICSSMITH_OT_clear)
+           PHYSICSSMITH_OT_bake, PHYSICSSMITH_OT_clear,
+           PHYSICSSMITH_OT_goo_add, PHYSICSSMITH_OT_goo_bake, PHYSICSSMITH_OT_goo_clear,
+           PHYSICSSMITH_OT_goo_restart, PHYSICSSMITH_OT_goo_look, PHYSICSSMITH_OT_goo_reset)
 
 
 def register():

@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "physicssmith"
-version = "0.1.1"
+version = "0.2.0"
 name = "PhysicsSmith"
-tagline = "Baked hair, tail and breast physics for rigged characters"
+tagline = "Hair, tail and breast physics, and sticky goo strands"
 maintainer = "PhysicsSmith developers"
 type = "add-on"
 

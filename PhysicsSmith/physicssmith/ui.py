@@ -3,10 +3,11 @@
 PhysicsSmith        chains (before), controls (after)
   Simulation        settings, Bake, Clear            (once the controls exist)
   Show              control collections              (once the controls exist)
+Goo Strands         sticky strands between two surfaces; their settings when a goo object is selected
 """
 import bpy
 
-from . import rig
+from . import goo, rig
 from .core import GROUPS, TITLES
 
 
@@ -145,7 +146,69 @@ class PHYSICSSMITH_PT_show(_Built, bpy.types.Panel):
                 grid.prop(coll, "is_visible", text=name.removeprefix("PS "), toggle=True)
 
 
-classes = (PHYSICSSMITH_PT_main, PHYSICSSMITH_PT_simulation, PHYSICSSMITH_PT_show)
+class PHYSICSSMITH_PT_goo(_Panel, bpy.types.Panel):
+    bl_label = "Goo Strands"
+
+    def draw(self, context):
+        layout = self.layout
+        ob = context.active_object
+        md = goo.modifier(ob)
+        if md is None:
+            self.draw_parts(context)
+            row = layout.row()
+            row.scale_y = 1.5
+            row.operator("physicssmith.goo_add", icon='OUTLINER_OB_CURVES')
+            layout.label(text="Sticks as they are on this frame", icon='INFO')
+            return
+        for names in (("Stick Frame", "Amount", "Thickness", "Snap Distance"),
+                      ("Sag", "Firmness", "Damping"), ("Clump", "Beads", "Sticky Ends"), ("Detail", "Sides")):
+            col = layout.column(align=True)
+            for name in names:
+                key = goo.input_id(md, name)
+                if key:
+                    col.prop(md, f'["{key}"]', text=name)
+        _, nodes = goo.look(md)
+        if nodes:
+            col = layout.column(align=True)
+            if "Cloud" in nodes:
+                col.prop(nodes["Cloud"].outputs[0], "default_value", text="Visibility", slider=True)
+            else:
+                col.operator("physicssmith.goo_look", icon='HIDE_OFF')
+            col.prop(nodes["Tint"].outputs[0], "default_value", text="Tint")
+            col.prop(nodes["Depth"].outputs[0], "default_value", text="Tint Strength")
+        row = layout.row(align=True)
+        row.scale_y = 1.2
+        row.operator("physicssmith.goo_bake", icon='PHYSICS')
+        row.operator("physicssmith.goo_clear", text="", icon='X')
+        row = layout.row(align=True)
+        row.operator("physicssmith.goo_restart", icon='FILE_REFRESH')
+        row.operator("physicssmith.goo_reset", icon='LOOP_BACK')
+        col = layout.column(align=True)
+        col.label(text="Frames already played keep the old motion.", icon='INFO')
+        col.label(text="Restart after changing a setting", icon='BLANK1')
+
+    def draw_parts(self, context):
+        """Where to stick: a vertex group on each selected mesh, or two on one mesh."""
+        layout = self.layout
+        obs = goo.sources(context)
+        if getattr(context, "mode", 'OBJECT') == 'EDIT_MESH':
+            layout.label(text="Select two separate patches of faces", icon='FACESEL')
+        elif len(obs) in (1, 2):
+            picks = [(o, "part") for o in obs] if len(obs) == 2 else [(obs[0], "part"), (obs[0], "part_2")]
+            for o, prop in picks:
+                col = layout.column(align=True)
+                col.label(text=o.name, icon='MESH_DATA')
+                col.prop_search(o.physicssmith_parts, prop, o, "vertex_groups", text="")
+            for o in obs:
+                layout.prop(o.physicssmith_parts, "children",
+                            text="With Child Bones" if len(obs) == 1 else f"With Child Bones ({o.name})")
+            if len(obs) == 2:
+                layout.label(text="Empty = wherever they touch")
+        else:
+            layout.label(text="Select one or two meshes")
+
+
+classes = (PHYSICSSMITH_PT_main, PHYSICSSMITH_PT_simulation, PHYSICSSMITH_PT_show, PHYSICSSMITH_PT_goo)
 
 
 def register():

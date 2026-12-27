@@ -2,7 +2,7 @@
 
     blender --background --factory-startup --python tests/run_tests.py
 
-Tests live in test_physics (on a plain armature) and test_with_rigsmith (both add-ons together).
+Tests live in test_physics (on a plain armature), test_goo (sticky strands) and test_with_rigsmith (both add-ons together).
 Exits with code 1 on failure.
 """
 import os
@@ -14,6 +14,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 from helpers import failures  # noqa: E402
+import test_goo  # noqa: E402
 import test_physics  # noqa: E402
 import test_with_rigsmith  # noqa: E402
 
@@ -26,6 +27,16 @@ TESTS = (
     test_physics.test_old_rigsmith,
     test_physics.test_no_motion,
     test_physics.test_long_strand,
+    test_goo.test_sticks,
+    test_goo.test_life,
+    test_goo.test_stable,
+    test_goo.test_patches,
+    test_goo.test_parts,
+    test_goo.test_paint,
+    test_goo.test_bake,
+    test_goo.test_restart,
+    test_goo.test_reset,
+    test_goo.test_visible,
     test_with_rigsmith.test_shared_files,
     test_with_rigsmith.test_with_rigsmith,
 )

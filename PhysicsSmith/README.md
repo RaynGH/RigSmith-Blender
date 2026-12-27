@@ -86,6 +86,66 @@ as one piece from its root bone.
 **Limits:** hair can pass through the head or shoulders on big moves (no collision yet). The simulation
 reacts to bones moving (a rig's root or torso control), not to moving the whole object in Object Mode.
 
+### Goo Strands
+
+Clear, tinted, sticky strands between two surfaces. They stretch thin, sag, wobble, run together, and snap;
+the ends shrink back into drops. They need no armature and no Rigsmith.
+
+1. Go to the frame where the two surfaces **touch**.
+2. In Object Mode, select the **two meshes**, or **one mesh** when both ends are on the same body. Then open
+   **N → PhysicsSmith → Goo Strands** and pick the **part** of each to stick to: a vertex group, such as
+   `hand.l` or `head`. On a rigged character there's one for every bone.
+   - **With Child Bones** includes the bones below it, so a hand comes with its fingers.
+   - With two meshes a part can be left empty: the goo then sticks wherever they touch.
+   - If a character is made of several meshes, select the one that has the part (usually the body).
+3. **Add Goo Strands.** The number of strands is in the redo panel.
+4. Animate the surfaces moving apart and play from the scene's start frame.
+
+**Paint where the goo goes:** a vertex group is what Weight Paint fills, and redder paint gets more strands: red is
+thick with goo, green has about half as many, blue a few, unpainted none. **Strands** stays the total, so paint
+shares them out. Add a **new** vertex group for this (not named after a bone), paint it and pick it as the part.
+Don't paint on a bone's own group, such as `hand.l`: that changes how the character bends.
+
+For an exact spot without painting, select **two separate patches of faces on one mesh** in Edit Mode
+and press the same button.
+
+The strands play live. **Bake Goo** stores the motion in the .blend, so jumping around the timeline and
+rendering always match: do it before the final render, and again after changing the animation or a setting
+(baking again replaces the old bake).
+
+Blender remembers the frames it has already played. Change **Sag, Firmness, Damping or Snap Distance** halfway
+and only the frames after that use the new value, which looks as if the setting were animated. So:
+
+- **Restart Motion** forgets the played and baked motion and goes back to the start frame. Settings stay.
+- **Reset Settings** also puts the settings and tint back to how they were when the goo was added, and removes
+  keyframes on them. The strands stay stuck where they are.
+
+Goo made before the **Visibility** setting existed has a **Make Easier to See** button in its place.
+
+Select the goo object to change it:
+
+| Setting | What it does |
+|---|---|
+| **Stick Frame** | The frame the strands appear on, already stuck |
+| **Amount** | Shows fewer of the strands. Can be keyframed |
+| **Thickness** | Strand thickness before stretching |
+| **Snap Distance** | How far they stretch before snapping. Each strand varies a little |
+| **Sag** | How much they hang down, most when they have gone slack |
+| **Firmness / Damping** | How fast they wobble / how fast the wobble dies down |
+| **Clump** | How much neighbouring strands run together in the middle |
+| **Beads / Sticky Ends** | Droplet-like unevenness / how wide they are where they stick |
+| **Detail / Sides** | Smoothness of each strand. Lower is faster |
+| **Visibility** | How much body the liquid has of its own, with pale edges. 0 = perfectly clear, which is hard to see on dark or similar colors |
+| **Tint / Tint Strength** | The liquid's color, and how strongly it colors what's behind it |
+
+**Speed:** the motion runs in Blender's own Geometry Nodes, not in Python: about 4 ms per frame for 24
+strands and 6 ms for 100, on a 130,000-vertex deforming character. The material is made for EEVEE and uses no
+ray-traced refraction, so what's behind the goo is tinted but not bent.
+
+**Limits:** strands don't collide with the body between their ends, and a snapped strand doesn't stick again:
+add new goo for the next touch. A modifier that rebuilds the mesh with a changing vertex count (such as an
+animated Boolean) makes them lose their place.
+
 ### With Rigsmith
 
 Rigsmith (0.12 and later) builds the body and face rig and leaves hair, tail and breasts to PhysicsSmith.
@@ -112,7 +172,7 @@ blender --background --factory-startup --python tests/run_tests.py   # everythin
 blender --background --factory-startup --python tests/ui_smoke.py    # panel code only
 ```
 
-`tests/test_physics.py` runs on a plain armature. `tests/test_with_rigsmith.py` runs both add-ons
+`tests/test_physics.py` runs on a plain armature, `tests/test_goo.py` tests the sticky strands. `tests/test_with_rigsmith.py` runs both add-ons
 together, in either order, through Update Rig and Remove. It uses the Rigsmith in this
 repository (or the one in `RIGSMITH_DIR`).
 
@@ -121,4 +181,5 @@ repository (or the one in `RIGSMITH_DIR`).
 - `physicssmith/core/` pure Python, no bpy: chain recognition by bone name (`naming.py` and
   `skeleton.py` are copies of Rigsmith's, since each add-on installs on its own; a test checks they match)
 - `rig.py` build / remove the controls; `dynamics.py` the simulation and bake
+- `goo.py` sticky strands: where they stick (Python, once), the node group that moves them, the material
 - `operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
