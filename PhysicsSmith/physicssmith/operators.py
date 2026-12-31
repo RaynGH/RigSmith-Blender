@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty
 
-from . import dynamics, focus, goo, rig
+from . import dynamics, goo, rig
 from .core import TITLES
 
 _GROUP_ITEMS = [("hair", "Hair", "Hair strands"), ("tail", "Tail", "Tails and other dangling chains"),
@@ -263,77 +263,43 @@ def _count(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-class _BakeScene:
-    @classmethod
-    def poll(cls, context):
-        return context.mode in {'OBJECT', 'POSE'} and any(bakeable(context))
-
-    def bake(self, context, first, last, test=False):
-        """Every character in the scene, then the goo. Returns (what to warn about, what was baked in words, and the
-        objects)."""
-        wm = context.window_manager
-        rigs, goos = bakeable(context)
-        with _shown(rigs + goos):
-            # Still hidden: their whole collection is.
-            hidden = [o.name for o in rigs + goos if not o.visible_get()]
-            rigs, goos = ([o for o in obs if o.name not in hidden] for obs in (rigs, goos))
-            wm.progress_begin(first, last + 1)
-            try:
-                dynamics.bake_many([(o, o.data.physicssmith.bake_settings()) for o in rigs], first, last,
-                                   wm.progress_update)
-                goo.bake(context, goos, (first, last))  # last: it sticks to the characters
-            finally:
-                wm.progress_end()
-        still = [o for o in rigs if not dynamics.moved(o, o.data.physicssmith.groups_on())]
-        for o in rigs:
-            o.data.physicssmith.still = o in still and not test  # a few frames say little about the whole animation
-        done = " and ".join(_count(len(obs), *words) for obs, words in
-                            ((rigs, ("character", "characters")), (goos, ("goo", "goos"))) if obs)
-        notes = [f"{why}: {', '.join(names)}" for why, names in (
-            ("Skipped, in a hidden collection", hidden),
-            ("Skipped, hair from an older Rigsmith", [o.name for o in context.view_layer.objects
-                                                      if o.type == 'ARMATURE' and rig.legacy_rigsmith(o)]),
-            ("Not moving in these frames" if test else "Not keyed to move, so the hair stays still",
-             [o.name for o in still]),
-        ) if names]
-        return notes, done or "nothing", rigs + goos
-
-
-class PHYSICSSMITH_OT_bake_all(_BakeScene, bpy.types.Operator):
+class PHYSICSSMITH_OT_bake_all(bpy.types.Operator):
     """Bake the hair, tail and breasts of every character in the scene, then all the goo, over the scene's frame
     range. Each uses its own settings and replaces its old bake. Do this last, before rendering"""
     bl_idname = "physicssmith.bake_all"
     bl_label = "Bake Everything"
     bl_options = {'REGISTER', 'UNDO'}
 
-    def execute(self, context):
-        first, last = context.scene.frame_start, context.scene.frame_end
-        notes, done, _ = self.bake(context, first, last)
-        self.report({'WARNING'} if notes else {'INFO'}, ". ".join([f"Baked {done} over frames {first}-{last}", *notes]))
-        return {'FINISHED'}
-
-
-class PHYSICSSMITH_OT_bake_test(_BakeScene, bpy.types.Operator):
-    """Bake every character and all the goo, but only over the timeline's Preview Range: quick, to see how a part of
-    the animation looks. Replaces the old bakes, so use Bake Everything before rendering"""
-    bl_idname = "physicssmith.bake_test"
-    bl_label = "Test Bake"
-    bl_options = {'REGISTER', 'UNDO'}
-
     @classmethod
     def poll(cls, context):
-        if not focus.test_frames(context.scene):
-            cls.poll_message_set("Pick the frames first: with the mouse over the timeline, press P and drag over them")
-            return False
-        return super().poll(context)
+        return context.mode in {'OBJECT', 'POSE'} and any(bakeable(context))
 
     def execute(self, context):
-        first, last = focus.test_frames(context.scene)
-        notes, done, obs = self.bake(context, focus.with_run_up(context.scene, first), last, test=True)
-        for o in obs:
-            focus.mark(o, (first, last))
+        scene, wm = context.scene, context.window_manager
+        rigs, goos = bakeable(context)
+        with _shown(rigs + goos):
+            # Still hidden: their whole collection is.
+            hidden = [o.name for o in rigs + goos if not o.visible_get()]
+            rigs, goos = ([o for o in obs if o.name not in hidden] for obs in (rigs, goos))
+            wm.progress_begin(scene.frame_start, scene.frame_end + 1)
+            try:
+                dynamics.bake_many([(o, o.data.physicssmith.bake_settings()) for o in rigs],
+                                   scene.frame_start, scene.frame_end, wm.progress_update)
+                goo.bake(context, goos)  # last: it sticks to the characters
+            finally:
+                wm.progress_end()
+        for o in rigs:
+            o.data.physicssmith.still = not dynamics.moved(o, o.data.physicssmith.groups_on())
+        done = " and ".join(_count(len(obs), *words) for obs, words in
+                            ((rigs, ("character", "characters")), (goos, ("goo", "goos"))) if obs)
+        notes = [f"{why}: {', '.join(names)}" for why, names in (
+            ("Skipped, in a hidden collection", hidden),
+            ("Skipped, hair from an older Rigsmith", [o.name for o in context.view_layer.objects
+                                                      if o.type == 'ARMATURE' and rig.legacy_rigsmith(o)]),
+            ("Not keyed to move, so the hair stays still", [o.name for o in rigs if o.data.physicssmith.still]),
+        ) if names]
         self.report({'WARNING'} if notes else {'INFO'}, ". ".join(
-            [f"Test: baked {done} over frames {first}-{last} only", *notes, "Bake Everything before you render"]))
+            [f"Baked {done or 'nothing'} over frames {scene.frame_start}-{scene.frame_end}", *notes]))
         return {'FINISHED'}
 
 
@@ -512,7 +478,7 @@ class PHYSICSSMITH_OT_goo_reset(bpy.types.Operator):
 
 classes = (PHYSICSSMITH_OT_detect, PHYSICSSMITH_OT_select_chain, PHYSICSSMITH_OT_add_bones,
            PHYSICSSMITH_OT_remove_bones, PHYSICSSMITH_OT_build, PHYSICSSMITH_OT_remove, PHYSICSSMITH_OT_reset_pose,
-           PHYSICSSMITH_OT_bake, PHYSICSSMITH_OT_clear, PHYSICSSMITH_OT_bake_all, PHYSICSSMITH_OT_bake_test,
+           PHYSICSSMITH_OT_bake, PHYSICSSMITH_OT_clear, PHYSICSSMITH_OT_bake_all,
            PHYSICSSMITH_OT_goo_add, PHYSICSSMITH_OT_goo_bake, PHYSICSSMITH_OT_goo_clear,
            PHYSICSSMITH_OT_goo_restart, PHYSICSSMITH_OT_goo_look, PHYSICSSMITH_OT_goo_update,
            PHYSICSSMITH_OT_goo_reset)

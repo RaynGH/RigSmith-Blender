@@ -59,9 +59,6 @@ try:
     draw_all(ctx, "built")
     ob.data.physicssmith.still = True
     draw_all(ctx, "baked without motion")
-    ctx.scene.use_preview_range = True
-    ob["physicssmith_test"] = (3, 9)
-    draw_all(ctx, "only a test baked")
     bpy.ops.object.mode_set(mode='OBJECT')
     a, b = goo_scene.balls()
     ball = goo_scene.stick(a, b)

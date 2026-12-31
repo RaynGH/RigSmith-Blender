@@ -9,7 +9,7 @@ import physicssmith
 import test_collision
 import test_drops
 from goo_scene import balls, slide, stick
-from helpers import check, make_armature, move_bone
+from helpers import check, move_bone
 from physicssmith import collision, drops, dynamics, focus, goo
 
 
@@ -195,73 +195,5 @@ def test_goo_not_drawn():
         scene.frame_set(40)
         loose = test_drops._loose(ob)
         check(loose is not None and (loose["on"] >= 0).sum() > 0, "keyframed drips don't land")
-    finally:
-        physicssmith.unregister()
-
-
-def test_test_bake():
-    """Test Bake does the Preview Range only, moves like the full bake there, and says that it's only a test."""
-    physicssmith.register()
-    try:
-        ob = make_armature("A", body_scene.bones())
-        body_scene.skin(ob)
-        bpy.ops.physicssmith.detect()
-        bpy.ops.physicssmith.build()
-        bpy.ops.object.mode_set(mode='OBJECT')
-        scene = bpy.context.scene
-        scene.frame_start, scene.frame_end = 1, 90
-        for f in range(1, 91, 6):  # runs, so everything bounces all the time
-            move_bone(ob, "root", (0, 0, 0.05 * (f // 6 % 2)), frame=f)
-        a, b = balls()
-        a.location.y = b.location.y = 3
-        slide(b, ((1, 0.5), (50, 0.5), (60, 0.9)))
-        scene.frame_set(1)
-        ball = stick(a, b, count=8)
-        goo.set_input(goo.modifier(ball), "Snap Distance", 50.0)
-        check(not bpy.ops.physicssmith.bake_test.poll(), "Test Bake is on without a Preview Range")
-
-        bpy.ops.physicssmith.bake_all()
-        full, whole = _keys(ob), _everything(ball, (45, 58, 65))
-        scene.use_preview_range = True
-        scene.frame_preview_start, scene.frame_preview_end = 45, 65
-        scene.use_custom_simulation_range = True
-        scene.simulation_frame_start, scene.simulation_frame_end = 7, 9
-        scene.frame_set(33)
-        check(bpy.ops.physicssmith.bake_test() == {'FINISHED'}, "the test bake failed")
-        check((scene.frame_current, scene.use_custom_simulation_range, scene.simulation_frame_start,
-               scene.simulation_frame_end) == (33, True, 7, 9), "the test bake changed the scene's settings")
-        fc = next(fc for fc in dynamics._fcurves(ob) if fc.group and fc.group.name == dynamics.KEY_GROUP)
-        check(tuple(fc.range()) == (21, 65), f"the test covers {tuple(fc.range())}, not 45-65 after a second's run-up")
-        breast = {d for g, d, _ in dynamics._items(ob) if g == "breast"}
-
-        def off(first, bones):
-            return max(np.abs(full[k][44:65] - v[45 - first:66 - first]).max() for k, v in _keys(ob).items()
-                       if (k[0].split('"')[1] in breast) == bones)
-        check(off(21, False) < 0.005 and off(21, True) < 0.03,  # they bounce for longer
-              f"in a test the hair is {off(21, False)} off, the breasts {off(21, True)}")
-        part = _everything(ball, (45, 58, 65))
-        far = max(np.abs(x - y).max() if len(x) == len(y) else 9 for x, y in zip(whole, part))
-        check(far < 0.01, f"the goo moves differently in a test, by {far}")
-        goo.set_input(goo.modifier(ball), "Sag", 3.0)  # only shows if the goo isn't baked
-        ball.update_tag()
-        check(_same(part, _everything(ball, (45, 58, 65))), "the test didn't bake the goo")
-        check([tuple(o[focus.TEST]) for o in (ob, ball)] == [(45, 65)] * 2, "it isn't marked as a test")
-        dynamics.bake_many([(ob, ob.data.physicssmith.bake_settings())], 45, 65)
-        check(off(45, True) > 0.1, "this animation doesn't show whether the run-up works")
-
-        bpy.ops.physicssmith.bake_all()
-        fc = next(fc for fc in dynamics._fcurves(ob) if fc.group and fc.group.name == dynamics.KEY_GROUP)
-        check(tuple(fc.range()) == (1, 90), "Bake Everything only did the Preview Range")
-        check(focus.TEST not in ob and focus.TEST not in ball, "still marked as a test after Bake Everything")
-        for o in (ob, ball):
-            focus.mark(o, (1, 2))
-        dynamics.clear(ob)
-        goo.clear_bake(ball)
-        check(focus.TEST not in ob and focus.TEST not in ball, "still marked as a test after clearing")
-
-        # Near the start there is less to run up from; past the scene's range it just starts there.
-        for start, first in ((10, 1), (1, 1), (-20, -20), (80, 56)):
-            got = focus.with_run_up(scene, start)
-            check(got == first, f"a test from {start} starts at {got}, not {first}")
     finally:
         physicssmith.unregister()

@@ -23,7 +23,7 @@ from mathutils.bvhtree import BVHTree
 
 from . import drops
 from .dynamics import _fcurves
-from .focus import geometry_off, mark
+from .focus import geometry_off
 from .nodes import Nodes
 
 GROUP = "PS Goo Strands v2"
@@ -735,9 +735,8 @@ def update_nodes(context, ob):
     restart(context, ob)
 
 
-def bake(context, obs, frames=None):
-    """Bake these goo objects in a single run through the frames, in place of their old bakes.
-    `frames`: (first, last), or None for the scene's own range."""
+def bake(context, obs):
+    """Bake these goo objects in a single run through the scene's frames, in place of their old bakes."""
     for ob in obs:
         clear_bake(ob)
     drops.refresh(context, is_goo)
@@ -747,7 +746,6 @@ def bake(context, obs, frames=None):
     dry = not any(_drops(ob) for ob in obs)
     needed.update(() if dry else drops.lands_on(context, is_goo))
     with (geometry_off(context, needed), _not_drawn(obs), drops.nowhere_to_land() if dry else nullcontext(),
-          _range(context.scene, frames),
           context.temp_override(object=obs[0], active_object=obs[0], selected_objects=obs,
                                 selected_editable_objects=obs)):
         bpy.ops.object.simulation_nodes_cache_bake(selected=True)
@@ -795,26 +793,8 @@ def _not_drawn(obs):
             t.nodes.remove(join)
 
 
-@contextmanager
-def _range(scene, frames):
-    """Have Blender bake these frames instead of the scene's, for a moment."""
-    if frames is None:
-        yield
-        return
-    names = ("use_custom_simulation_range", "simulation_frame_start", "simulation_frame_end")
-    was = [getattr(scene, n) for n in names]
-    try:
-        for n, value in zip(names, (True, *frames)):
-            setattr(scene, n, value)
-        yield
-    finally:
-        for n, value in zip(names, was):
-            setattr(scene, n, value)
-
-
 def clear_bake(ob):
     md = modifier(ob)
-    mark(ob)
     for bk in md.bakes:
         bpy.ops.object.geometry_node_bake_delete_single(session_uid=ob.session_uid, modifier_name=md.name,
                                                         bake_id=bk.bake_id)

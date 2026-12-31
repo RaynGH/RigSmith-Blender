@@ -109,21 +109,6 @@ and breasts of every character in the scene, then all the goo, each with its own
 and goo are baked too; goo that's switched off for renders is left out. If something was skipped, the message at the
 bottom of the window says what and why.
 
-### Test Bake
-
-While you're still trying things out, bake only the part you're working on. It takes a fraction of the time:
-
-1. With the mouse over the timeline, press **P** and drag over the frames. That's Blender's own Preview Range, and
-   playback loops over it. **Alt+P** removes it again.
-2. **Before You Render → Test Bake.** It does the same as Bake Everything, for those frames only.
-
-It replaces the old bakes, so the hair and goo do nothing outside those frames. The panel keeps saying that only a test
-is baked until you press **Bake Everything**, so do that before you render.
-
-Baking starts one second before the range, so everything is already moving on its first frame, like in the full bake.
-Two things can differ from the full bake: goo that snapped or dripped longer before the range, and breasts on a very
-violent move. To test goo, include the frame where it sticks or tears.
-
 ### Goo Strands
 
 Clear, tinted, sticky strands between two surfaces. They stretch thin, sag, wobble, run together, and snap;
@@ -238,7 +223,7 @@ blender --background --factory-startup --python tests/run_tests.py   # everythin
 blender --background --factory-startup --python tests/ui_smoke.py    # panel code only
 ```
 
-`tests/test_physics.py` runs on a plain armature, `tests/test_goo.py` tests the sticky strands, `tests/test_bake_all.py` tests Bake Everything, `tests/test_collision.py` tests Body Collision, `tests/test_drops.py` tests Drips and Splash, `tests/test_fast.py` tests Test Bake and that the shortcuts that make baking fast don't change the result. `tests/test_with_rigsmith.py` runs both add-ons
+`tests/test_physics.py` runs on a plain armature, `tests/test_goo.py` tests the sticky strands, `tests/test_bake_all.py` tests Bake Everything, `tests/test_collision.py` tests Body Collision, `tests/test_drops.py` tests Drips and Splash, `tests/test_fast.py` tests that the shortcuts that make baking fast don't change the result. `tests/test_with_rigsmith.py` runs both add-ons
 together, in either order, through Update Rig and Remove. It uses the Rigsmith in this
 repository (or the one in `RIGSMITH_DIR`).
 
@@ -250,5 +235,5 @@ repository (or the one in `RIGSMITH_DIR`).
 - `goo.py` sticky strands: where they stick (Python, once), the node group that moves them, the material
 - `drops.py` drips and splashes: the node groups that let drops go, move them, land them and draw them
 - `nodes.py` shorthand for writing node groups in Python
-- `focus.py` baking only what's needed: hiding meshes for a moment, and the frames of a Test Bake
+- `focus.py` baking only what's needed: hiding meshes for a moment
 - `operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes

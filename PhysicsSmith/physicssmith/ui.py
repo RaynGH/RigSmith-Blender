@@ -4,11 +4,11 @@ PhysicsSmith        chains (before), controls (after)
   Simulation        settings, Bake, Clear            (once the controls exist)
   Show              control collections              (once the controls exist)
 Goo Strands         sticky strands between two surfaces; their settings when a goo object is selected
-Before You Render   Bake Everything, Test Bake     (once there is something to bake)
+Before You Render   Bake Everything                (once there is something to bake)
 """
 import bpy
 
-from . import dynamics, focus, goo, rig
+from . import dynamics, goo, rig
 from .core import GROUPS, TITLES
 from .operators import bakeable
 
@@ -245,16 +245,6 @@ class PHYSICSSMITH_PT_render(_Panel, bpy.types.Panel):
         row.scale_y = 1.3
         row.operator("physicssmith.bake_all", icon='PHYSICS')
         layout.label(text=f"Characters: {len(rigs)}   Goo: {len(goos)}")
-        frames = focus.test_frames(context.scene)
-        layout.operator("physicssmith.bake_test", icon='PREVIEW_RANGE',
-                        text=f"Test Bake {frames[0]}–{frames[1]}" if frames else "Test Bake")
-        if not frames:
-            layout.label(text="Pick its frames: P over the timeline", icon='INFO')
-        tests = sorted({tuple(o[focus.TEST]) for o in rigs + goos if focus.TEST in o})
-        if tests:
-            box = layout.box()
-            box.label(text="Only a test is baked: " + ", ".join(f"{a}–{b}" for a, b in tests), icon='ERROR')
-            box.label(text="Bake Everything before you render", icon='BLANK1')
 
 
 classes = (PHYSICSSMITH_PT_main, PHYSICSSMITH_PT_simulation, PHYSICSSMITH_PT_show, PHYSICSSMITH_PT_goo,

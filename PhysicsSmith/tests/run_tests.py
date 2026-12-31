@@ -5,7 +5,7 @@
 
 Tests live in test_physics (on a plain armature), test_goo (sticky strands), test_bake_all
 (the whole scene at once), test_collision (Body Collision),
-test_drops (drips and splashes), test_fast (skipping what a bake doesn't need, and Test Bake)
+test_drops (drips and splashes), test_fast (skipping what a bake doesn't need)
 and test_with_rigsmith (both add-ons together).
 Exits with code 1 on failure.
 """
@@ -66,7 +66,6 @@ TESTS = (
     test_fast.test_meshes_off,
     test_fast.test_asked_together,
     test_fast.test_goo_not_drawn,
-    test_fast.test_test_bake,
     test_with_rigsmith.test_shared_files,
     test_with_rigsmith.test_with_rigsmith,
 )

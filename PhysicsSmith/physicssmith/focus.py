@@ -1,33 +1,9 @@
-"""Bake only what's needed.
-
-Blender works out every visible object again on every frame, so a bake hides what it has no use for. And while you're
-still trying things out, Test Bake does just the frames you're working on: the timeline's Preview Range."""
+"""Bake only what's needed: Blender works out every visible object again on every frame."""
 from __future__ import annotations
 
 from contextlib import contextmanager
 
-TEST = "physicssmith_test"  # on each object whose bake only covers a test: its first and last frame
-RUN_UP = 1.0  # seconds baked before a test's first frame, so the hair and goo are already moving when it starts
 GEOMETRY = {'MESH', 'CURVE', 'CURVES', 'SURFACE', 'META', 'FONT', 'POINTCLOUD', 'VOLUME', 'GREASEPENCIL'}
-
-
-def test_frames(scene):
-    """The frames to try out, or None when no Preview Range is set."""
-    return (scene.frame_preview_start, scene.frame_preview_end) if scene.use_preview_range else None
-
-
-def with_run_up(scene, first):
-    """Where a test that starts on `first` has to start baking."""
-    lead = round(RUN_UP * scene.render.fps / scene.render.fps_base)
-    return min(first, max(scene.frame_start, first - lead))
-
-
-def mark(ob, frames=None):
-    """Remember that this object's bake only covers these frames. None: it covers them all, or there is none."""
-    if frames:
-        ob[TEST] = frames
-    elif TEST in ob:
-        del ob[TEST]
 
 
 @contextmanager

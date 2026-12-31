@@ -22,7 +22,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector, noise
 
 from .collision import Contacts, bodies
-from .focus import geometry_off, mark
+from .focus import geometry_off
 from .rig import state_of
 
 KEY_GROUP = "PS Dynamics"
@@ -73,7 +73,6 @@ def clear(ob, groups=None):
         for fc in [fc for fc in fcs if fc.data_path.startswith('pose.bones["')
                    and fc.data_path.split('"')[1] in dyns]:
             fcs.remove(fc)
-    mark(ob)
     for d in dyns:
         pb = ob.pose.bones[d]
         pb.rotation_mode = 'QUATERNION'
