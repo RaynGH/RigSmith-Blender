@@ -81,10 +81,48 @@ as one piece from its root bone.
 - With wind or sway on, 2 seconds are simulated *before* your first frame, so the motion is already going
   when the shot starts.
 - A still character only moves with wind or tail sway; hair and breasts otherwise follow body motion.
-- Baked, so playback costs nothing.
+- Baked, so playback costs nothing. Baking plays through the scene once, with the meshes hidden; more bones take
+  longer. Other heavy programs, such as a game, can easily make it take twice as long.
 
-**Limits:** hair can pass through the head or shoulders on big moves (no collision yet). The simulation
-reacts to bones moving (a rig's root or torso control), not to moving the whole object in Object Mode.
+**Limits:** the simulation reacts to bones moving (a rig's root or torso control), not to moving the whole object
+in Object Mode.
+
+### Body Collision
+
+On by default, under the sliders in **Simulation**. When baking, the body pushes hair and breasts out of the way:
+hair stays out of the head, neck, shoulders and back, and a hand or arm that touches hair or a breast moves it. A
+breast springs back once it's let go, and the two don't pass through each other. Other characters in view count too,
+so one character can touch another; hide a character to leave it out.
+
+- **Size** makes the body thicker or thinner for collisions. Raise it if hair still sinks in, lower it if things move
+  before they're touched.
+- The body is made of simple rounded shapes, one per bone, sized from the mesh. They cost nothing in playback. A mesh
+  that's switched off for renders, or put aside away from its skeleton, is left out.
+- **Breasts move but don't squish:** only their bone turns. A hand pressing straight in, or an arm through the middle,
+  still sinks in. Pose or sculpt close-ups by hand.
+- Very fast hair can still dip in for a frame or two. The tail doesn't collide.
+
+### Bake Everything
+
+Do this last, before you render: **N → PhysicsSmith → Before You Render → Bake Everything**. It bakes the hair, tail
+and breasts of every character in the scene, then all the goo, each with its own settings. Hidden characters
+and goo are baked too; goo that's switched off for renders is left out. If something was skipped, the message at the
+bottom of the window says what and why.
+
+### Test Bake
+
+While you're still trying things out, bake only the part you're working on. It takes a fraction of the time:
+
+1. With the mouse over the timeline, press **P** and drag over the frames. That's Blender's own Preview Range, and
+   playback loops over it. **Alt+P** removes it again.
+2. **Before You Render → Test Bake.** It does the same as Bake Everything, for those frames only.
+
+It replaces the old bakes, so the hair and goo do nothing outside those frames. The panel keeps saying that only a test
+is baked until you press **Bake Everything**, so do that before you render.
+
+Baking starts one second before the range, so everything is already moving on its first frame, like in the full bake.
+Two things can differ from the full bake: goo that snapped or dripped longer before the range, and breasts on a very
+violent move. To test goo, include the frame where it sticks or tears.
 
 ### Goo Strands
 
@@ -120,23 +158,51 @@ and only the frames after that use the new value, which looks as if the setting 
 - **Reset Settings** also puts the settings and tint back to how they were when the goo was added, and removes
   keyframes on them. The strands stay stuck where they are.
 
-Goo made before the **Visibility** setting existed has a **Make Easier to See** button in its place.
+Goo made with an older version has a button in place of the **Visibility** slider: **Make Easier to See** or **Fix
+Visibility Slider**. Press it once.
+
+### Drips and Splash
+
+Two sliders on the goo, both 0 (off) to start with:
+
+- **Drips:** torn ends and sagging strands let drops fall. They land on whatever is there, stick, slide down slowly, and
+  let go again under an overhang.
+- **Splash:** when the two surfaces smack together, drops fly out sideways. The harder the hit, the more; a slow touch
+  throws none.
+
+Drops land on every mesh that's visible and switched on for renders, and ride along with it as it moves. There is
+nothing to pick, but the list is made when you add, restart or bake the goo: after adding something to the scene, bake
+again. They dry up after a while (splashes 3-8 seconds, drips 10-16), and there are at most about 500 at a time.
+
+Goo made with an older version has an **Add Drips & Splash** button instead. It keeps the strands, settings and
+keyframes, but clears the bake.
+
+It's drops, not a liquid: they don't merge, pool or pour. While drops are moving, baking takes longer (roughly 15 ms
+more per frame in a scene with three detailed characters). Playing back a bake doesn't get slower from it.
+
+### Goo settings
 
 Select the goo object to change it:
 
 | Setting | What it does |
 |---|---|
-| **Stick Frame** | The frame the strands appear on, already stuck |
 | **Amount** | Shows fewer of the strands. Can be keyframed |
 | **Thickness** | Strand thickness before stretching |
-| **Snap Distance** | How far they stretch before snapping. Each strand varies a little |
 | **Sag** | How much they hang down, most when they have gone slack |
+| **Visibility** | How much body the liquid has of its own, with pale edges. 0 = perfectly clear, which is hard to see on dark or similar colors |
+| **Tint** | The liquid's color |
+
+Under **More**:
+
+| Setting | What it does |
+|---|---|
+| **Stick Frame** | The frame the strands appear on, already stuck |
+| **Snap Distance** | How far they stretch before snapping. Each strand varies a little |
 | **Firmness / Damping** | How fast they wobble / how fast the wobble dies down |
 | **Clump** | How much neighbouring strands run together in the middle |
 | **Beads / Sticky Ends** | Droplet-like unevenness / how wide they are where they stick |
+| **Tint Strength** | How strongly the liquid colors what's behind it |
 | **Detail / Sides** | Smoothness of each strand. Lower is faster |
-| **Visibility** | How much body the liquid has of its own, with pale edges. 0 = perfectly clear, which is hard to see on dark or similar colors |
-| **Tint / Tint Strength** | The liquid's color, and how strongly it colors what's behind it |
 
 **Speed:** the motion runs in Blender's own Geometry Nodes, not in Python: about 4 ms per frame for 24
 strands and 6 ms for 100, on a 130,000-vertex deforming character. The material is made for EEVEE and uses no
@@ -172,7 +238,7 @@ blender --background --factory-startup --python tests/run_tests.py   # everythin
 blender --background --factory-startup --python tests/ui_smoke.py    # panel code only
 ```
 
-`tests/test_physics.py` runs on a plain armature, `tests/test_goo.py` tests the sticky strands. `tests/test_with_rigsmith.py` runs both add-ons
+`tests/test_physics.py` runs on a plain armature, `tests/test_goo.py` tests the sticky strands, `tests/test_bake_all.py` tests Bake Everything, `tests/test_collision.py` tests Body Collision, `tests/test_drops.py` tests Drips and Splash, `tests/test_fast.py` tests Test Bake and that the shortcuts that make baking fast don't change the result. `tests/test_with_rigsmith.py` runs both add-ons
 together, in either order, through Update Rig and Remove. It uses the Rigsmith in this
 repository (or the one in `RIGSMITH_DIR`).
 
@@ -182,4 +248,7 @@ repository (or the one in `RIGSMITH_DIR`).
   `skeleton.py` are copies of Rigsmith's, since each add-on installs on its own; a test checks they match)
 - `rig.py` build / remove the controls; `dynamics.py` the simulation and bake
 - `goo.py` sticky strands: where they stick (Python, once), the node group that moves them, the material
+- `drops.py` drips and splashes: the node groups that let drops go, move them, land them and draw them
+- `nodes.py` shorthand for writing node groups in Python
+- `focus.py` baking only what's needed: hiding meshes for a moment, and the frames of a Test Bake
 - `operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes

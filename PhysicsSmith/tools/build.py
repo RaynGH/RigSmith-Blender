@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import bpy
 
@@ -22,14 +23,22 @@ BLENDER = bpy.app.binary_path
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def run(label, args):
-    print(f"\n== {label}")
-    proc = subprocess.run([BLENDER, "--background", "--factory-startup", *args],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
-    tail = [ln for ln in proc.stdout.splitlines() if ln.strip()][-6:]
-    print("\n".join("   " + ln for ln in tail))
-    if proc.returncode != 0:
-        print(f"!! {label} failed (exit {proc.returncode})")
+PARTS = 4  # test runs at the same time
+
+
+def run(jobs):
+    """Blenders side by side: [(label, arguments)]. Stops the build if any fails."""
+    procs = [(label, subprocess.Popen([BLENDER, "--background", "--factory-startup", "--python-exit-code", "1", *args],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                      errors="replace")) for label, args in jobs]
+    with ThreadPoolExecutor(len(procs)) as pool:
+        said = list(pool.map(lambda job: job[1].communicate()[0], procs))
+    failed = [label for label, proc in procs if proc.returncode != 0]
+    for (label, proc), out in zip(procs, said):
+        print(f"\n== {label}")
+        print("\n".join("   " + ln for ln in [ln for ln in out.splitlines() if ln.strip()][-40 if proc.returncode else -4:]))
+    if failed:
+        print(f"!! Failed: {', '.join(failed)}")
         sys.exit(1)
 
 
@@ -46,8 +55,8 @@ def bump(kind):
     print(f"\n== Version bumped to {new}")
 
 
-run("Tests", ["--python", os.path.join(ROOT, "tests", "run_tests.py")])
-run("Panel check", ["--python", os.path.join(ROOT, "tests", "ui_smoke.py")])
+run([(f"Tests {i}/{PARTS}", ["--python", os.path.join(ROOT, "tests", "run_tests.py"), "--", f"{i}/{PARTS}"])
+     for i in range(1, PARTS + 1)] + [("Panel check", ["--python", os.path.join(ROOT, "tests", "ui_smoke.py")])])
 if "--bump" in argv:
     bump(argv[argv.index("--bump") + 1])
 for dirpath, dirnames, _ in os.walk(ADDON):

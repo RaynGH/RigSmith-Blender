@@ -14,15 +14,19 @@ the same middle and meet there; once it snaps they part and shrink back to their
 from __future__ import annotations
 
 import random
+from contextlib import contextmanager, nullcontext
 
 import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from . import drops
 from .dynamics import _fcurves
+from .focus import geometry_off, mark
+from .nodes import Nodes
 
-GROUP = "PS Goo Strands v1"
+GROUP = "PS Goo Strands v2"
 MATERIAL = "PS Goo"
 TAG = "physicssmith_goo"
 MODIFIER = "Goo Strands"
@@ -49,85 +53,15 @@ INPUTS = [
     ("Sticky Ends", 'NodeSocketFloat', 2.0, 0.0, 6.0, None, "How much the strand widens where it sticks"),
     ("Detail", 'NodeSocketInt', 10, 3, 32, None, "Segments per half strand. Lower is faster"),
     ("Sides", 'NodeSocketInt', 8, 3, 16, None, "Sides around the strand. Lower is faster"),
+    ("Drips", 'NodeSocketFloat', 0.0, 0.0, 1.0, 'FACTOR',
+     "Drops fall from torn and sagging strands, land on what is below and slide down. 0 = none"),
+    ("Splash", 'NodeSocketFloat', 0.0, 0.0, 1.0, 'FACTOR',
+     "Drops fly out when the two surfaces smack together. The harder the hit, the more. 0 = none"),
+    ("Gravity", 'NodeSocketFloat', 9.81, 0.0, None, None, "How fast loose drops fall. Set from the character's size"),
 ]
 
 
 # --- node group ---------------------------------------------------------------------------------
-
-class _Nodes:
-    """Just enough shorthand to write the node group as formulas."""
-
-    def __init__(self, tree):
-        self.t = tree
-
-    def add(self, idname, *inputs, out=0, **props):
-        n = self.t.nodes.new(idname)
-        for k, v in props.items():
-            setattr(n, k, v)
-        slots = [s for s in n.inputs if s.enabled]
-        for s, v in zip(slots, inputs):
-            self.put(s, v)
-        return [s for s in n.outputs if s.enabled][out]
-
-    def put(self, socket, v):
-        if v is None:
-            return
-        if isinstance(v, bpy.types.NodeSocket):
-            self.t.links.new(v, socket)
-        else:
-            socket.default_value = v
-
-    def m(self, op, a, b=None, c=None, clamp=False):
-        return self.add('ShaderNodeMath', a, b, c, operation=op, use_clamp=clamp)
-
-    def v(self, op, a, b=None):
-        return self.add('ShaderNodeVectorMath', a, b, operation=op)
-
-    def scale(self, a, s):
-        n = self.t.nodes.new('ShaderNodeVectorMath')
-        n.operation = 'SCALE'
-        self.put(n.inputs[0], a)
-        self.put(n.inputs["Scale"], s)
-        return n.outputs[0]
-
-    def length(self, a):
-        n = self.t.nodes.new('ShaderNodeVectorMath')
-        n.operation = 'LENGTH'
-        self.put(n.inputs[0], a)
-        return n.outputs["Value"]
-
-    def dot(self, a, b):
-        n = self.t.nodes.new('ShaderNodeVectorMath')
-        n.operation = 'DOT_PRODUCT'
-        self.put(n.inputs[0], a)
-        self.put(n.inputs[1], b)
-        return n.outputs["Value"]
-
-    def mixv(self, f, a, b):
-        return self.v('ADD', a, self.scale(self.v('SUBTRACT', b, a), f))
-
-    def switch(self, cond, a, b, kind='FLOAT'):
-        return self.add('GeometryNodeSwitch', cond, a, b, input_type=kind)
-
-    def smooth(self, x, lo, hi):
-        n = self.t.nodes.new('ShaderNodeMapRange')
-        n.interpolation_type = 'SMOOTHSTEP'
-        self.put(n.inputs["Value"], x)
-        self.put(n.inputs["From Min"], lo)
-        self.put(n.inputs["From Max"], hi)
-        return n.outputs["Result"]
-
-    def attr(self, name, kind='FLOAT'):
-        return self.add('GeometryNodeInputNamedAttribute', name, data_type=kind)
-
-    def store(self, geo, name, value, kind='FLOAT'):
-        n = self.t.nodes.new('GeometryNodeStoreNamedAttribute')
-        n.data_type, n.domain = kind, 'POINT'
-        self.put(n.inputs["Geometry"], geo)
-        self.put(n.inputs["Name"], name)
-        self.put([s for s in n.inputs if s.enabled and s.name == "Value"][0], value)
-        return n.outputs[0]
-
 
 def node_group():
     old = bpy.data.node_groups.get(GROUP)
@@ -148,7 +82,8 @@ def node_group():
             s.min_value = lo
         if hi is not None:
             s.max_value = hi
-    b = _Nodes(t)
+        s.hide_in_modifier = name == "Gravity"
+    b = Nodes(t)
     gin = t.nodes.new('NodeGroupInput').outputs
     I = {name: gin[name] for name, *_ in INPUTS}
     down = (0.0, 0.0, -1.0)
@@ -180,7 +115,7 @@ def node_group():
     L = b.length(gap)
     centre = b.scale(b.v('ADD', at_a, at_b), 0.5)
     snap_at = b.m('MULTIPLY', I["Snap Distance"], b.m('MULTIPLY_ADD', rnd, 0.6, 0.7))
-    frame = b.add('GeometryNodeInputSceneTime').node.outputs["Frame"]
+    frame = b.frame()
     stuck = b.m('GREATER_THAN', frame, b.m('SUBTRACT', I["Stick Frame"], 0.5))
 
     # --- simulation: one spring per strand -----------------------------------------------------
@@ -190,6 +125,8 @@ def node_group():
     geo = b.store(geo, "rest", L)
     geo = b.store(geo, "broken", 0.0)
     geo = b.store(geo, "age", 0.0)
+    for name in drops.WHEN:
+        geo = b.store(geo, name, L if name == "gap" else 0.0)
     sin_, sout = t.nodes.new('GeometryNodeSimulationInput'), t.nodes.new('GeometryNodeSimulationOutput')
     sin_.pair_with_output(sout)
     t.links.new(geo, sin_.inputs["Geometry"])
@@ -232,22 +169,29 @@ def node_group():
     new_mid = b.switch(stuck, centre, new_mid, 'VECTOR')
     new_vel = b.scale(vel1, b.m('MULTIPLY', keep, stuck))
 
+    when = drops.when(b, stuck, broken, age, L, side, thick, I)
+
     # All new values are read from the old state first, then written.
     cap = t.nodes.new('GeometryNodeCaptureAttribute')
     cap.domain = 'POINT'
     for kind, name, value in (('VECTOR', "mid", new_mid), ('VECTOR', "vel", new_vel), ('FLOAT', "rest", length),
-                              ('FLOAT', "broken", broken), ('FLOAT', "age", age)):
+                              ('FLOAT', "broken", broken), ('FLOAT', "age", age),
+                              *(('FLOAT', name, when[name]) for name in drops.WHEN)):
         cap.capture_items.new(kind, name)
         t.links.new(value, cap.inputs[name])
     t.links.new(sin_.outputs["Geometry"], cap.inputs["Geometry"])
     g = cap.outputs["Geometry"]
     for name, kind in (("mid", 'FLOAT_VECTOR'), ("vel", 'FLOAT_VECTOR'), ("rest", 'FLOAT'), ("broken", 'FLOAT'),
-                       ("age", 'FLOAT')):
+                       ("age", 'FLOAT'), *((name, 'FLOAT') for name in drops.WHEN)):
         g = b.store(g, name, cap.outputs[name], kind)
     t.links.new(g, sout.inputs["Geometry"])
 
     # --- drawing: points -> curves -> tubes ----------------------------------------------------
     geo = sout.outputs["Geometry"]
+    # Loose drops start from the strands' state. Without either slider there is nothing to work out.
+    some = b.m('GREATER_THAN', b.m('ADD', I["Drips"], I["Splash"]), 0.0)
+    source = b.store(b.store(geo, "spot", mine, 'FLOAT_VECTOR'), "out", normal, 'FLOAT_VECTOR')
+    loose = drops.add(b, b.switch(some, None, source, 'GEOMETRY'), I, thick)
     hide = b.m('MAXIMUM', b.m('SUBTRACT', 1.0, stuck), b.m('GREATER_THAN', b.attr("order"), I["Amount"]))
     # Strands run together with their group's leading strand as they stretch, while both are whole.
     lead = b.attr("lead", 'INT')
@@ -281,7 +225,7 @@ def node_group():
                b.m('SUBTRACT', 1.0, torn))
     show = b.m('MAXIMUM', b.smooth(L, 0.0, b.m('MULTIPLY', thick, 3.0)), torn)
     items = (('VECTOR', "root", root), ('VECTOR', "far", far_end), ('FLOAT', "thin", thin), ('FLOAT', "neck", neck),
-             ('FLOAT', "show", show), ('FLOAT', "tip", b.m('MULTIPLY', torn, fresh)),
+             ('FLOAT', "show", show), ('FLOAT', "tip", b.m('MULTIPLY', torn, fresh)), ('FLOAT', "full", b.attr("drip")),
              ('FLOAT', "half", b.length(b.v('SUBTRACT', mid, root))), ('INT', "id", b.add('GeometryNodeInputIndex')))
     for kind, name, value in items:
         cap.capture_items.new(kind, name)
@@ -312,7 +256,7 @@ def node_group():
     flare = b.m('MULTIPLY', b.m('MULTIPLY', thick, I["Sticky Ends"]), b.m('EXPONENT', b.m('MULTIPLY', from_root, -1.0)))
     necked = b.m('SUBTRACT', 1.0, b.m('MULTIPLY', b.m('MULTIPLY', C["neck"], 0.6), b.m('MULTIPLY', f, f)))
     x = b.m('DIVIDE', b.m('SUBTRACT', f, 0.8), 0.16)
-    drop = b.m('MULTIPLY', b.m('MULTIPLY', thick, 0.7), b.m('EXPONENT', b.m('MULTIPLY', b.m('MULTIPLY', x, x), -1.0)))
+    drop = b.m('MULTIPLY', b.m('MULTIPLY', thick, b.m('MULTIPLY_ADD', C["full"], 1.3, 0.7)), b.m('EXPONENT', b.m('MULTIPLY', b.m('MULTIPLY', x, x), -1.0)))
     radius = b.m('ADD', b.m('MULTIPLY', b.m('MULTIPLY', C["thin"], bead), necked),
                  b.m('ADD', flare, b.m('MULTIPLY', drop, C["tip"])))
     # Both ends close like a drop: at the surface always, in the middle only once snapped.
@@ -341,11 +285,24 @@ def node_group():
     t.links.new(circle.outputs["Curve"], tube.inputs["Profile Curve"])
     geo = b.add('GeometryNodeSetShadeSmooth', tube.outputs["Mesh"], None, True)
     geo = b.add('GeometryNodeSetMaterial', geo, None, I["Material"])
-    t.links.new(geo, t.nodes.new('NodeGroupOutput').inputs["Geometry"])
+    join = t.nodes.new('GeometryNodeJoinGeometry')
+    t.links.new(b.switch(some, None, loose, 'GEOMETRY'), join.inputs[0])
+    t.links.new(geo, join.inputs[0])
+    t.links.new(join.outputs[0], t.nodes.new('NodeGroupOutput').inputs["Geometry"])
     return t
 
 
 # --- material -----------------------------------------------------------------------------------
+
+def _slider(node, name, value):
+    """Make this Mix node a 0 to 1 setting: it passes its factor on. (A Value node's slider runs from -10000 to
+    10000, so the smallest drag goes from nothing to everything.)"""
+    node.data_type = 'FLOAT'
+    node.name = node.label = name
+    factor, a, b = (next(s for s in node.inputs if s.identifier == i) for i in ("Factor_Float", "A_Float", "B_Float"))
+    factor.default_value, a.default_value, b.default_value = min(max(value, 0.0), 1.0), 0.0, 1.0
+    return node.outputs[0]
+
 
 def material(color=COLOR, into=None, depth=1.0, cloud=CLOUD):
     """Clear, tinted and wet, without ray-traced refraction. Two layers under a sharp highlight:
@@ -368,11 +325,6 @@ def material(color=COLOR, into=None, depth=1.0, cloud=CLOUD):
             setattr(n, k, v)
         n.location = (((len(nt.nodes) - 1) // 3) * 220, -((len(nt.nodes) - 1) % 3) * 200)
         return n
-
-    def value(name, v):
-        n = N('ShaderNodeValue', name=name, label=name)
-        n.outputs[0].default_value = v
-        return n.outputs[0]
 
     def edge(scale, base, strength):
         """(scale * how edge-on the surface is + base) * strength, 0 to 1."""
@@ -408,7 +360,8 @@ def material(color=COLOR, into=None, depth=1.0, cloud=CLOUD):
     tint = N('ShaderNodeRGB', name="Tint", label="Tint")
     tint.outputs[0].default_value = (*color, 1.0)
     tint = tint.outputs[0]
-    depth, cloud = value("Depth", depth), value("Cloud", cloud)  # Depth: how strongly it colors what's behind
+    depth = _slider(N('ShaderNodeMix'), "Depth", depth)  # how strongly it colors what's behind
+    cloud = _slider(N('ShaderNodeMix'), "Cloud", cloud)
     facing = N('ShaderNodeLayerWeight')
     facing.inputs["Blend"].default_value = 0.35
     clear = N('ShaderNodeBsdfTransparent')
@@ -741,25 +694,127 @@ def create(context, a: Surface, b: Surface, count=24, reach=0.0, seed=0, patches
     set_input(md, "Surface A", a.ob)
     set_input(md, "Surface B", b.ob)
     set_input(md, "Material", mat)
-    home = {"Stick Frame": context.scene.frame_current, **{k: patch * v for k, v in SIZES.items()}}
+    home = {"Stick Frame": context.scene.frame_current, **{k: patch * v for k, v in SIZES.items()},
+            "Gravity": drops.gravity(context, (a.ob, b.ob))}
     ob[HOME] = home
     for name, value in home.items():
         set_input(md, name, value)
+    drops.refresh(context, is_goo)
     ob.update_tag()
     return ob
 
 
-def bake(context, ob):
+def is_goo(ob):
+    return TAG in ob
+
+
+def update_nodes(context, ob):
+    """Give older goo the sliders it lacks (Drips and Splash), keeping its settings and their keyframes."""
     md = modifier(ob)
-    for bk in md.bakes:
-        bpy.ops.object.geometry_node_bake_delete_single(session_uid=ob.session_uid, modifier_name=md.name,
-                                                        bake_id=bk.bake_id)
-        bpy.ops.object.geometry_node_bake_single(session_uid=ob.session_uid, modifier_name=md.name,
-                                                 bake_id=bk.bake_id)
+    old, new = md.node_group, node_group()
+    if old == new:
+        return
+    clear_bake(ob)
+    names = [name for name, *_ in INPUTS if input_id(md, name)]
+    was = {name: input_id(md, name) for name in names}
+    values = {name: md.get(key) for name, key in was.items()}
+    md.node_group = new
+    for name, value in values.items():
+        if value is not None:
+            set_input(md, name, value)
+    paths = {f'modifiers["{md.name}"]["{key}"]': f'modifiers["{md.name}"]["{input_id(md, name)}"]'
+             for name, key in was.items()}
+    for fc in _fcurves(ob) or []:
+        fc.data_path = paths.get(fc.data_path, fc.data_path)
+    fall = drops.gravity(context, [o for o in (values.get("Surface A"), values.get("Surface B")) if o])
+    set_input(md, "Gravity", fall)
+    if HOME in ob:
+        ob[HOME] = {**dict(ob[HOME]), "Gravity": fall}
+    if not old.users:
+        bpy.data.node_groups.remove(old)
+    restart(context, ob)
+
+
+def bake(context, obs, frames=None):
+    """Bake these goo objects in a single run through the frames, in place of their old bakes.
+    `frames`: (first, last), or None for the scene's own range."""
+    for ob in obs:
+        clear_bake(ob)
+    drops.refresh(context, is_goo)
+    if not obs:
+        return
+    needed = {*obs, *(o for ob in obs for o in _inputs(ob, "Surface A", "Surface B"))}
+    dry = not any(_drops(ob) for ob in obs)
+    needed.update(() if dry else drops.lands_on(context, is_goo))
+    with (geometry_off(context, needed), _not_drawn(obs), drops.nowhere_to_land() if dry else nullcontext(),
+          _range(context.scene, frames),
+          context.temp_override(object=obs[0], active_object=obs[0], selected_objects=obs,
+                                selected_editable_objects=obs)):
+        bpy.ops.object.simulation_nodes_cache_bake(selected=True)
+
+
+def _inputs(ob, *names):
+    md = modifier(ob)
+    return [value for name in names if (key := input_id(md, name)) and (value := md.get(key))]
+
+
+def _drops(ob):
+    """Whether this goo can drip or splash at any time."""
+    md = modifier(ob)
+    keys = [f'["{key}"]' for name in ("Drips", "Splash") if (key := input_id(md, name))]
+    ad = ob.animation_data
+    moving = [*(_fcurves(ob) or []), *(ad.drivers if ad else []), *(ad.nla_tracks if ad else [])]
+    return bool(_inputs(ob, "Drips", "Splash")) or any(
+        not hasattr(x, "data_path") or x.data_path.endswith(tuple(keys)) for x in moving if keys)
+
+
+@contextmanager
+def _not_drawn(obs):
+    """Leave out the tubes for a moment. A bake only stores the points that move, so drawing them is wasted work."""
+    trees = {modifier(ob).node_group for ob in obs}
+    trees |= {n.node_tree for t in trees for n in t.nodes if drops.is_drops(n)}
+    undo = []
+    try:
+        for t in trees:
+            out = next((n for n in t.nodes if n.type == 'GROUP_OUTPUT' and n.is_active_output), None)
+            if t.library or out is None or not out.inputs[0].is_linked:
+                continue
+            join = t.nodes.new('GeometryNodeJoinGeometry')
+            undo.append((t, join, out.inputs[0].links[0].from_socket, out.inputs[0]))
+            for n in list(t.nodes):
+                if n.type == 'SIMULATION_OUTPUT':
+                    t.links.new(n.outputs["Geometry"], join.inputs[0])
+                elif drops.is_drops(n):  # through the switch behind it, which is off without drops
+                    after = [link.to_node for link in n.outputs[0].links if link.to_node.type == 'SWITCH']
+                    t.links.new((after[0] if after else n).outputs[0], join.inputs[0])
+            t.links.new(join.outputs[0], out.inputs[0])
+        yield
+    finally:
+        for t, join, drawn, end in undo:
+            t.links.new(drawn, end)
+            t.nodes.remove(join)
+
+
+@contextmanager
+def _range(scene, frames):
+    """Have Blender bake these frames instead of the scene's, for a moment."""
+    if frames is None:
+        yield
+        return
+    names = ("use_custom_simulation_range", "simulation_frame_start", "simulation_frame_end")
+    was = [getattr(scene, n) for n in names]
+    try:
+        for n, value in zip(names, (True, *frames)):
+            setattr(scene, n, value)
+        yield
+    finally:
+        for n, value in zip(names, was):
+            setattr(scene, n, value)
 
 
 def clear_bake(ob):
     md = modifier(ob)
+    mark(ob)
     for bk in md.bakes:
         bpy.ops.object.geometry_node_bake_delete_single(session_uid=ob.session_uid, modifier_name=md.name,
                                                         bake_id=bk.bake_id)
@@ -770,6 +825,7 @@ def restart(context, ob):
 
     Blender keeps the frames it already played, so a motion setting changed halfway only shows from there on."""
     clear_bake(ob)
+    drops.refresh(context, is_goo)
     with context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
         bpy.ops.object.simulation_nodes_cache_delete(selected=False)
     context.scene.frame_set(context.scene.frame_start)
@@ -782,11 +838,46 @@ def look(md):
     return mat, nodes if "Tint" in nodes and "Depth" in nodes else {}
 
 
+def knob(nodes, name):
+    """The socket that holds a setting of the look: "Tint", "Depth" (Tint Strength) or "Cloud" (Visibility)."""
+    node = nodes[name]
+    return node.inputs[0] if node.bl_idname == 'ShaderNodeMix' else node.outputs[0]
+
+
+def dated(nodes):
+    """What an older look needs: 'BODY' (it only tints), 'SLIDERS' (theirs have no useful range) or None."""
+    if "Cloud" not in nodes:
+        return 'BODY'
+    return 'SLIDERS' if any(nodes[n].bl_idname == 'ShaderNodeValue' for n in ("Depth", "Cloud")) else None
+
+
 def update_look(md):
-    """Give goo from before the liquid had some body of its own the current material, keeping its tint."""
+    """Bring the material of older goo up to date, keeping its tint, settings and their keyframes."""
     mat, nodes = look(md)
-    if nodes and "Cloud" not in nodes:
-        material(tuple(nodes["Tint"].outputs[0].default_value)[:3], mat, nodes["Depth"].outputs[0].default_value)
+    why = dated(nodes) if nodes else None
+    if why == 'BODY':
+        material(tuple(knob(nodes, "Tint").default_value)[:3], mat, knob(nodes, "Depth").default_value)
+    elif why == 'SLIDERS':
+        for name in ("Depth", "Cloud"):
+            if nodes[name].bl_idname == 'ShaderNodeValue':
+                _replace_value(mat.node_tree, name)
+
+
+def _replace_value(tree, name):
+    old, new = tree.nodes[name], tree.nodes.new('ShaderNodeMix')
+    new.location = old.location
+    old.name = "Old " + name  # its keyframes follow the name, and would be deleted with it
+    out = _slider(new, name, old.outputs[0].default_value)
+    for fc in _fcurves(tree) or []:
+        if fc.data_path == old.outputs[0].path_from_id("default_value"):
+            fc.data_path = new.inputs[0].path_from_id("default_value")
+            for k in fc.keyframe_points:
+                for point in (k.handle_left, k.co, k.handle_right):
+                    point[1] = min(max(point[1], 0.0), 1.0)
+            fc.update()
+    for link in list(old.outputs[0].links):
+        tree.links.new(out, link.to_socket)
+    tree.nodes.remove(old)
 
 
 def _home(ob, md):
@@ -807,16 +898,15 @@ def reset(context, ob):
     home = _home(ob, md)
     unkey(ob, f'modifiers["{md.name}"]')
     for name, _, default, *_ in INPUTS:
-        if default is not None and (name in home or name not in ("Stick Frame", *SIZES)):
+        if default is not None and (name in home or name not in ("Stick Frame", "Gravity", *SIZES)):
             set_input(md, name, home.get(name, default))
     mat, nodes = look(md)
     if nodes:
-        if "Cloud" not in nodes:
-            update_look(md)
-            nodes = mat.node_tree.nodes
+        update_look(md)
+        nodes = mat.node_tree.nodes
         for node, value in (("Tint", (*COLOR, 1.0)), ("Depth", 1.0), ("Cloud", CLOUD)):
             unkey(mat.node_tree, f'nodes["{node}"]')
-            nodes[node].outputs[0].default_value = value
+            knob(nodes, node).default_value = value
     ob.update_tag()
     restart(context, ob)
 

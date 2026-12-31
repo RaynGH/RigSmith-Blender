@@ -57,6 +57,15 @@ class PHYSICSSMITH_PG_armature(bpy.types.PropertyGroup):
         name="Limit", default=0.44, min=0.02, max=1.57, subtype='ANGLE',
         description="The furthest the breasts can swing, before Jiggle scales it")
 
+    collide: BoolProperty(
+        name="Body Collision", default=True,
+        description="Hands, arms and the rest of the body push the hair and breasts out of the way when baking, "
+                    "also those of other characters in view")
+    collide_size: FloatProperty(
+        name="Size", default=1.0, min=0.2, soft_min=0.5, soft_max=1.5, max=3.0,
+        description="How thick the body is for collisions. Raise it if hair still sinks in, lower it if hair or "
+                    "breasts move before they're touched")
+
     use_hair: BoolProperty(name="Hair", default=True, description="Simulate hair when baking")
     use_tail: BoolProperty(name="Tail", default=True, description="Simulate the tail when baking")
     use_breast: BoolProperty(name="Breasts", default=True, description="Simulate the breasts when baking")
@@ -64,6 +73,13 @@ class PHYSICSSMITH_PG_armature(bpy.types.PropertyGroup):
     def groups_on(self):
         return [g for g, on in (("hair", self.use_hair), ("tail", self.use_tail), ("breast", self.use_breast))
                 if on]
+
+    def bake_settings(self):
+        """For dynamics.bake_many."""
+        return dict(stiffness=self.stiffness, damping=self.damping, gravity=self.gravity, groups=self.groups_on(),
+                    wind=self.wind, wind_dir=self.wind_dir, turbulence=self.turbulence, sway=self.sway,
+                    sway_speed=self.sway_speed, group_params=self.group_params(), collide=self.collide,
+                    collide_size=self.collide_size)
 
     def group_params(self):
         return {"breast": {"stiffness": self.breast_stiffness, "damping": self.breast_damping, "gravity": 0.0,

@@ -4,11 +4,13 @@ PhysicsSmith        chains (before), controls (after)
   Simulation        settings, Bake, Clear            (once the controls exist)
   Show              control collections              (once the controls exist)
 Goo Strands         sticky strands between two surfaces; their settings when a goo object is selected
+Before You Render   Bake Everything, Test Bake     (once there is something to bake)
 """
 import bpy
 
-from . import goo, rig
+from . import dynamics, focus, goo, rig
 from .core import GROUPS, TITLES
+from .operators import bakeable
 
 
 def _armature(context):
@@ -121,6 +123,12 @@ class PHYSICSSMITH_PT_simulation(_Built, bpy.types.Panel):
             col.prop(st, "breast_damping", slider=True)
             col.prop(st, "breast_amount", slider=True)
             col.prop(st, "breast_limit")
+        if groups & dynamics.COLLIDES:
+            row = layout.row(align=True)
+            row.prop(st, "collide", icon='MOD_PHYSICS')
+            sub = row.row(align=True)
+            sub.active = st.collide
+            sub.prop(st, "collide_size", slider=True)
         layout.label(text=f"Frames {context.scene.frame_start}–{context.scene.frame_end} (scene range)")
         row = layout.row(align=True)
         row.scale_y = 1.2
@@ -160,22 +168,37 @@ class PHYSICSSMITH_PT_goo(_Panel, bpy.types.Panel):
             row.operator("physicssmith.goo_add", icon='OUTLINER_OB_CURVES')
             layout.label(text="Sticks as they are on this frame", icon='INFO')
             return
-        for names in (("Stick Frame", "Amount", "Thickness", "Snap Distance"),
-                      ("Sag", "Firmness", "Damping"), ("Clump", "Beads", "Sticky Ends"), ("Detail", "Sides")):
-            col = layout.column(align=True)
+
+        def settings(where, *names):
+            col = where.column(align=True)
             for name in names:
                 key = goo.input_id(md, name)
                 if key:
                     col.prop(md, f'["{key}"]', text=name)
+
+        settings(layout, "Amount", "Thickness", "Sag")
         _, nodes = goo.look(md)
         if nodes:
             col = layout.column(align=True)
-            if "Cloud" in nodes:
-                col.prop(nodes["Cloud"].outputs[0], "default_value", text="Visibility", slider=True)
+            dated = goo.dated(nodes)
+            if dated:
+                col.operator("physicssmith.goo_look", icon='HIDE_OFF',
+                             text="Fix Visibility Slider" if dated == 'SLIDERS' else "Make Easier to See")
             else:
-                col.operator("physicssmith.goo_look", icon='HIDE_OFF')
-            col.prop(nodes["Tint"].outputs[0], "default_value", text="Tint")
-            col.prop(nodes["Depth"].outputs[0], "default_value", text="Tint Strength")
+                col.prop(goo.knob(nodes, "Cloud"), "default_value", text="Visibility", slider=True)
+            col.prop(goo.knob(nodes, "Tint"), "default_value", text="Tint")
+        if goo.input_id(md, "Drips"):
+            settings(layout, "Drips", "Splash")
+        else:
+            layout.operator("physicssmith.goo_update", icon='ADD')
+        header, more = layout.panel("physicssmith_goo_more", default_closed=True)
+        header.label(text="More")
+        if more:
+            settings(more, "Stick Frame", "Snap Distance", "Firmness", "Damping")
+            settings(more, "Clump", "Beads", "Sticky Ends")
+            if nodes and not dated:
+                more.prop(goo.knob(nodes, "Depth"), "default_value", text="Tint Strength", slider=True)
+            settings(more, "Detail", "Sides")
         row = layout.row(align=True)
         row.scale_y = 1.2
         row.operator("physicssmith.goo_bake", icon='PHYSICS')
@@ -208,7 +231,34 @@ class PHYSICSSMITH_PT_goo(_Panel, bpy.types.Panel):
             layout.label(text="Select one or two meshes")
 
 
-classes = (PHYSICSSMITH_PT_main, PHYSICSSMITH_PT_simulation, PHYSICSSMITH_PT_show, PHYSICSSMITH_PT_goo)
+class PHYSICSSMITH_PT_render(_Panel, bpy.types.Panel):
+    bl_label = "Before You Render"
+
+    @classmethod
+    def poll(cls, context):
+        return any(bakeable(context))
+
+    def draw(self, context):
+        rigs, goos = bakeable(context)
+        layout = self.layout
+        row = layout.row()
+        row.scale_y = 1.3
+        row.operator("physicssmith.bake_all", icon='PHYSICS')
+        layout.label(text=f"Characters: {len(rigs)}   Goo: {len(goos)}")
+        frames = focus.test_frames(context.scene)
+        layout.operator("physicssmith.bake_test", icon='PREVIEW_RANGE',
+                        text=f"Test Bake {frames[0]}–{frames[1]}" if frames else "Test Bake")
+        if not frames:
+            layout.label(text="Pick its frames: P over the timeline", icon='INFO')
+        tests = sorted({tuple(o[focus.TEST]) for o in rigs + goos if focus.TEST in o})
+        if tests:
+            box = layout.box()
+            box.label(text="Only a test is baked: " + ", ".join(f"{a}–{b}" for a, b in tests), icon='ERROR')
+            box.label(text="Bake Everything before you render", icon='BLANK1')
+
+
+classes = (PHYSICSSMITH_PT_main, PHYSICSSMITH_PT_simulation, PHYSICSSMITH_PT_show, PHYSICSSMITH_PT_goo,
+           PHYSICSSMITH_PT_render)
 
 
 def register():

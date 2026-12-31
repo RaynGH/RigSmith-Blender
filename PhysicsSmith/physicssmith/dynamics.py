@@ -9,18 +9,26 @@ Breasts use the same spring with their own settings (firmer, bouncier), a swing 
 jiggle amount that scales the result; wind and tail sway leave them alone. Only the root bone of each
 breast swings: the rest of the chain rides along, since a breast moves as one piece (a short tip
 bone simulated on its own keeps flicking long after the body has stopped).
+
+Built for speed: each frame is evaluated once, with the dyn bones at rest and the meshes hidden. From there on it is
+plain matrix math: a swinging bone carries everything below it along rigidly. The keys are written in one go at the end.
 """
 from __future__ import annotations
 
 import math
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Quaternion, Vector, noise
 
+from .collision import Contacts, bodies
+from .focus import geometry_off, mark
 from .rig import state_of
 
 KEY_GROUP = "PS Dynamics"
+LINEAR = 1  # Keyframe.interpolation as a number; there is a key on every frame anyway
 WINDLESS = {"breast"}  # groups wind doesn't push
+COLLIDES = {"hair", "breast"}  # groups the body pushes out of the way
 MAX_LEAN = math.radians(80)  # strands ease toward this lean from their pose, so a fast move never folds them over
 
 
@@ -65,10 +73,17 @@ def clear(ob, groups=None):
         for fc in [fc for fc in fcs if fc.data_path.startswith('pose.bones["')
                    and fc.data_path.split('"')[1] in dyns]:
             fcs.remove(fc)
+    mark(ob)
     for d in dyns:
         pb = ob.pose.bones[d]
         pb.rotation_mode = 'QUATERNION'
         pb.rotation_quaternion = (1, 0, 0, 0)
+
+
+def _in_bone(m, swing):
+    """A swing in armature space as the rotation of the bone posed as `m`."""
+    rot = m.to_quaternion()
+    return rot.inverted() @ swing @ rot
 
 
 def _seed(name: str) -> float:
@@ -76,9 +91,51 @@ def _seed(name: str) -> float:
 
 
 def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float, gravity: float,
-         groups=None, wind: float = 0.0, wind_dir: float = 0.0, turbulence: float = 0.5,
-         sway: float = 0.0, sway_speed: float = 0.5, group_params: dict | None = None) -> int:
-    """Simulate and key the dyn bones over the frame range. Returns the number of bones baked.
+         groups=None, **forces) -> int:
+    """Simulate and key the dyn bones over the frame range. Returns the number of bones baked. `forces`: see _sim."""
+    return bake_many([(ob, dict(stiffness=stiffness, damping=damping, gravity=gravity, groups=groups, **forces))],
+                     frame_start, frame_end)
+
+
+def bake_many(jobs, frame_start: int, frame_end: int, progress=None) -> int:
+    """Bake several armatures, [(object, settings for _sim)], in a single run through the frames."""
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    everyone = bodies([ob for ob, _ in jobs]) if any(settings.get("collide") for _, settings in jobs) else []
+    sims = [s for s in (_sim(ob, everyone=everyone, **settings) for ob, settings in jobs) if s]
+    if not sims:
+        return 0
+    keep = scene.frame_current
+    try:
+        with geometry_off(bpy.context):  # only the bones matter from here on
+            scene.frame_set(frame_start)
+            for body in everyone:
+                body.pose()
+            warmup = int(2 * fps)
+            for step, _, _, idle in sims:
+                if idle:
+                    for i in range(warmup):
+                        step((frame_start - warmup + i) / fps, False)
+            for f in range(frame_start, frame_end + 1):
+                scene.frame_set(f)
+                for body in everyone:
+                    body.pose()
+                for step, *_ in sims:
+                    step(f / fps, True)
+                if progress:
+                    progress(f)
+        for _, write, *_ in sims:
+            write(frame_start)
+    finally:
+        scene.frame_set(keep)
+    return sum(n for _, _, n, _ in sims)
+
+
+def _sim(ob, stiffness: float, damping: float, gravity: float, groups=None, wind: float = 0.0, wind_dir: float = 0.0,
+         turbulence: float = 0.5, sway: float = 0.0, sway_speed: float = 0.5, group_params: dict | None = None,
+         collide: bool = False, collide_size: float = 1.0, everyone=()):
+    """The simulation of one armature: (step(time, record), write(first frame), number of bones, moves when idle).
+    None when it has nothing to simulate. Clears its old bake.
 
     Forces besides the spring: gravity; wind (shared slow gusts plus per-bone flutter, so strands
     don't move as one block); and tail sway, a side-to-side swish that travels down the tail.
@@ -88,13 +145,13 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
     group_params overrides settings per group: {"breast": {"stiffness", "damping", "gravity",
     "limit" (max swing, radians), "amount" (scales the swing), "roots_only" (only each chain's first
     bone swings)}}.
+
+    collide: hair and breasts stay out of the shapes in `everyone` (see collision.py), made `collide_size` bigger.
     """
     items = _items(ob, groups)
     if not items:
-        return 0
-    clear(ob, groups)
-    scene = bpy.context.scene
-    fps = scene.render.fps / scene.render.fps_base
+        return None
+    clear(ob, groups)  # also leaves the dyn bones at rest, which step() relies on
     P = ob.pose.bones
     inv = ob.matrix_world.inverted().to_3x3()
     down = (inv @ Vector((0, 0, -1))).normalized()
@@ -174,21 +231,36 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
     stiff = {d: 1.0 - (1.0 - min(params[group_of[d]]["stiffness"], 0.999)) ** (total[d] / max(along[d], 1e-9))
              for d in simulated}
 
+    order = [(lv, d, c) for lv in sorted(levels) for d, c in levels[lv]]
+    touching = [(g, d, c) for g, d, c in items if g in COLLIDES and d in simulated]
+    contacts = Contacts(ob, everyone, collide_size, touching) if collide and touching else None
     sim: dict[str, tuple[Vector, Vector]] = {}
+    keys: dict[str, list[Quaternion]] = {d: [] for d in simulated}
 
-    def step(t, frame=None):
-        posed: dict[str, Matrix] = {}  # each bone as the animator posed it, with no simulation above it
-        for lv in sorted(levels):
+    def step(t, record):
+        posed = {d: P[c].matrix.copy() for _, d, c in order}  # as the animator posed it, with no simulation above it
+        rest = {d: P[d].matrix.copy() for d in posed}
+        moved_by: dict[str, Matrix] = {}  # what each swing does to everything hanging from that bone
+        held = {}  # breasts, worked out together at the end
+        if contacts:
+            contacts.follow()
+        for lv in sorted(levels):  # bones on one level don't hang from each other: asked about together
+            free = {}
             for d, c in levels[lv]:
-                ctrl = P[c]
-                h, tip = ctrl.head.copy(), ctrl.tail.copy()
+                a = above[d]
+                carried = moved_by[a] if a else Matrix()
+                m = carried @ posed[d]
+                length = P[c].bone.length
+                h, tip = m.translation, m @ Vector((0, length, 0))
                 L = (tip - h).length
-                if L < 1e-9:
+                if L < 1e-9 or abs(rest[d].determinant()) < 1e-15:  # shrunk to nothing: rests until it's back
+                    moved_by[d] = carried
+                    sim.pop(d, None)
+                    if record:
+                        keys[d].append(Quaternion())
                     continue
                 prm = params[group_of[d]]
-                a = above[d]
-                posed[d] = posed[a] @ P[a].matrix.inverted() @ ctrl.matrix if a else ctrl.matrix.copy()
-                goal = posed[d] @ Vector((0, ctrl.bone.length, 0))
+                goal = posed[d] @ Vector((0, length, 0))
                 if d not in sim:
                     p, prev = goal, goal
                 else:
@@ -199,41 +271,65 @@ def bake(ob, frame_start: int, frame_end: int, stiffness: float, damping: float,
                     axis = (goal - posed[d].translation).normalized()
                     push -= axis * push.dot(axis)  # only sideways pushes bend a strand
                     p = p + vel + (goal - p) * stiff[d] + push
+                aim = (tip - h).normalized()
                 off = p - h
-                off = off.normalized() if off.length > 1e-9 else (tip - h).normalized()
+                off = off.normalized() if off.length > 1e-9 else aim
                 if prm["limit"] <= 0:
-                    rest = (posed[d].to_3x3() @ Vector((0, 1, 0))).normalized()
-                    lean = rest.rotation_difference(off)
+                    straight = (posed[d].to_3x3() @ Vector((0, 1, 0))).normalized()
+                    lean = straight.rotation_difference(off)
                     if lean.angle > 1e-6:
-                        off = Quaternion(lean.axis, MAX_LEAN * math.tanh(lean.angle / MAX_LEAN)) @ rest
+                        off = Quaternion(lean.axis, MAX_LEAN * math.tanh(lean.angle / MAX_LEAN)) @ straight
                 p = h + off * L
-                swing = (tip - h).normalized().rotation_difference((p - h).normalized())
+                swing = aim.rotation_difference(off)
                 if prm["limit"] > 0 and swing.angle > prm["limit"]:  # stop at the limit, losing the speed
                     swing = Quaternion(swing.axis, prm["limit"])
-                    p = h + (swing @ (tip - h).normalized()) * L
+                    p = h + (swing @ aim) * L
                     prev = p
-                sim[d] = (p, prev)
                 if prm["amount"] != 1.0 and swing.angle > 1e-9:
                     swing = Quaternion(swing.axis, swing.angle * prm["amount"])
+                if contacts and d in contacts.balls and prm["roots_only"]:
+                    held[d] = m, swing
+                    sim[d] = (p, prev)
+                    continue
+                free[d] = m, swing, p, prev, aim, L, carried
+            touched = contacts.touching({d: now[:2] for d, now in free.items()}) if contacts and free else ()
+            for d, (m, swing, p, prev, aim, L, carried) in free.items():
+                pushed = contacts.push(d, m, swing) if d in touched else None
+                if pushed:
+                    swing, ride = pushed
+                    was, p = p, m.translation + (swing @ aim) * L
+                    # It gives way without bouncing off: it rides along, and only slides over the surface.
+                    away, slide = (p - was).normalized(), p - prev - ride if d in sim else Vector()
+                    prev = p - ride - (slide - away * slide.dot(away))
+                sim[d] = (p, prev)
+                turn = _in_bone(m, swing)
+                moved_by[d] = carried @ rest[d] @ turn.to_matrix().to_4x4() @ rest[d].inverted()
+                if record:
+                    keys[d].append(turn)
+        for d, (swing, state) in contacts.give_way(held).items() if held else ():
+            m = held[d][0]
+            if state == 'LET_GO':  # springs back from there
+                prm = params[group_of[d]]
+                arm = m.to_3x3() @ Vector((0, P[d].bone.length, 0))
+                swing = Quaternion(swing.axis, swing.angle * (1.0 - stiff[d]))
+                start = m.translation + Quaternion(swing.axis, swing.angle / max(prm["amount"], 0.1)) @ arm
+                sim[d] = (start, start)
+            if record:
+                keys[d].append(_in_bone(m, swing))
 
-                rot = ctrl.matrix.to_quaternion()
-                dyn = P[d]
-                dyn.rotation_mode = 'QUATERNION'
-                dyn.rotation_quaternion = rot.inverted() @ swing @ rot
-                if frame is not None:
-                    dyn.keyframe_insert("rotation_quaternion", frame=frame, group=KEY_GROUP)
-            bpy.context.view_layer.update()
+    def write(first):
+        path = {d: P[d].path_from_id("rotation_quaternion") for d in keys}
+        for d in keys:  # Blender makes the curves, in the right action and group; then fill them all at once
+            P[d].keyframe_insert("rotation_quaternion", frame=first, group=KEY_GROUP)
+        curves = {(fc.data_path, fc.array_index): fc for fc in _fcurves(ob)}
+        for d, turns in keys.items():
+            values = np.array([q[:] for q in turns], np.float32)
+            frames = np.arange(first, first + len(turns), dtype=np.float32)
+            for i in range(4):
+                points = curves[path[d], i].keyframe_points
+                points.add(len(turns) - 1)
+                points.foreach_set("co", np.stack([frames, values[:, i]], axis=1).ravel())
+                points.foreach_set("interpolation", np.full(len(turns), LINEAR, np.int32))
+                curves[path[d], i].update()
 
-    keep = scene.frame_current
-    try:
-        scene.frame_set(frame_start)
-        if wind > 0 or sway > 0:
-            warmup = int(2 * fps)
-            for i in range(warmup):
-                step((frame_start - warmup + i) / fps)
-        for f in range(frame_start, frame_end + 1):
-            scene.frame_set(f)
-            step(f / fps, f)
-    finally:
-        scene.frame_set(keep)
-    return len(items)
+    return step, write, len(items), wind > 0 or sway > 0

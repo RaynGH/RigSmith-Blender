@@ -194,9 +194,9 @@ def test_bake():
         baked = _verts(ob)
         check(len(baked) == len(live) and np.abs(baked - live).max() < 1e-4, "the bake doesn't match live playback")
         check(bpy.ops.physicssmith.goo_clear() == {'FINISHED'}, "clear failed")
+        groups = set(bpy.data.node_groups.keys())
         two = stick(a, b, count=5)
-        check(len([g for g in bpy.data.node_groups if g.name.startswith("PS Goo")]) == 1 and two is not ob,
-              "every goo object should share one node group")
+        check(set(bpy.data.node_groups.keys()) == groups and two is not ob, "goo objects should share their node groups")
     finally:
         physicssmith.unregister()
 
@@ -378,27 +378,89 @@ def test_visible():
         nodes = goo.look(goo.modifier(ob))[1]
         for name, color in (("dark", (0.01, 0.01, 0.01, 1)), ("same", (*goo.COLOR, 1))):
             back.default_value = color
-            nodes["Cloud"].outputs[0].default_value = goo.CLOUD
-            now = _contrast(scene, ob)
-            nodes["Cloud"].outputs[0].default_value = 0.0
-            bare = _contrast(scene, ob)
-        check(now > (3 * bare if name == "dark" else 0.12), f"{name} background: contrast {now:.2f} (tint only {bare:.2f})")
+            seen = []
+            for amount in (0.0, 0.25, goo.CLOUD, 0.75, 1.0):
+                goo.knob(nodes, "Cloud").default_value = amount
+                seen.append(_contrast(scene, ob))
+            bare, now = seen[0], seen[2]
+            check(now > (3 * bare if name == "dark" else 0.12),
+                  f"{name} background: contrast {now:.2f} (tint only {bare:.2f})")
+            if name == "dark":
+                print("  visibility 0 to 1:", " ".join(f"{v:.2f}" for v in seen))
+                steps = np.diff(seen)
+                check(min(steps) > 0.02 and max(steps) < 0.6 * (seen[-1] - bare), f"visibility isn't gradual: {seen}")
 
         # Goo with the old material: same named nodes, no Cloud.
         mat = goo.look(goo.modifier(ob))[0]
         nodes.remove(nodes["Cloud"])
         nodes["Tint"].outputs[0].default_value = (1, 0, 0, 1)
-        nodes["Depth"].outputs[0].default_value = 0.6
+        goo.knob(nodes, "Depth").default_value = 0.6
         bpy.context.view_layer.objects.active = ob
         check(bpy.ops.physicssmith.goo_look() == {'FINISHED'}, "updating the look failed")
         same, nodes = goo.look(goo.modifier(ob))
         check(same == mat and "Cloud" in nodes, "the look wasn't updated in place")
         check(tuple(nodes["Tint"].outputs[0].default_value) == (1, 0, 0, 1)
-              and abs(nodes["Depth"].outputs[0].default_value - 0.6) < 1e-6, "updating the look lost the tint")
+              and abs(goo.knob(nodes, "Depth").default_value - 0.6) < 1e-6, "updating the look lost the tint")
         nodes.remove(nodes["Cloud"])
         bpy.ops.physicssmith.goo_reset()
         nodes = goo.look(goo.modifier(ob))[1]
         check("Cloud" in nodes and nodes["Tint"].outputs[0].default_value[2] > 0.9, "reset didn't update the look")
+    finally:
+        physicssmith.unregister()
+
+
+def old_sliders(tree, **values):
+    """Put back the Value nodes that goo had for these settings up to 0.3.0."""
+    for name, v in values.items():
+        new, old = tree.nodes[name], tree.nodes.new('ShaderNodeValue')
+        old.outputs[0].default_value = v
+        for link in list(new.outputs[0].links):
+            tree.links.new(old.outputs[0], link.to_socket)
+        tree.nodes.remove(new)
+        old.name = name
+
+
+def test_sliders():
+    """Visibility and Tint Strength drag from 0 to 1, also on goo from when they had no useful range."""
+    physicssmith.register()
+    try:
+        def ends(name):
+            p = goo.knob(nodes, name).bl_rna.properties["default_value"]
+            return p.soft_min, p.soft_max
+
+        def played():
+            """Visibility on two frames, as the animation plays."""
+            got = []
+            for f in (1, 10):
+                scene.frame_set(f)
+                got.append(round(goo.knob(nodes, "Cloud").default_value, 3))
+            return got
+
+        for button in ("goo_look", "goo_reset"):
+            scene = _fresh(20)
+            ob = stick(*balls())
+            bpy.context.view_layer.objects.active = ob
+            mat, nodes = goo.look(goo.modifier(ob))
+            check(goo.dated(nodes) is None and ends("Cloud") == ends("Depth") == (0, 1), "slider without a 0-1 range")
+
+            old_sliders(mat.node_tree, Cloud=3000.0, Depth=0.6)
+            check(goo.dated(nodes) == 'SLIDERS' and ends("Cloud") != (0, 1), "the test's old goo isn't old")
+            nodes["Tint"].outputs[0].default_value = (1, 0, 0, 1)
+            for frame, v in ((1, 0.2), (10, 500.0)):
+                nodes["Cloud"].outputs[0].default_value = v
+                nodes["Cloud"].outputs[0].keyframe_insert("default_value", frame=frame)
+            check(played() == [0.2, 500.0], "the test's old goo isn't animated")
+            links, count = len(mat.node_tree.links), len(nodes)
+            check(getattr(bpy.ops.physicssmith, button)() == {'FINISHED'}, f"{button} failed")
+            check(goo.dated(nodes) is None and ends("Cloud") == ends("Depth") == (0, 1), f"{button} left the old sliders")
+            check((links, count) == (len(mat.node_tree.links), len(nodes)), f"{button} changed the material")
+            depth, green = goo.knob(nodes, "Depth").default_value, nodes["Tint"].outputs[0].default_value[1]
+            now = played()
+            if button == "goo_look":
+                check(now == [0.2, 1.0], f"fixing the slider lost its keyframes: {now}")
+                check(abs(depth - 0.6) < 1e-6 and green == 0, "fixing the sliders lost a setting")
+            else:
+                check(now == [goo.CLOUD, goo.CLOUD] and depth == 1, f"reset kept old settings: {now}, {depth}")
     finally:
         physicssmith.unregister()
 
