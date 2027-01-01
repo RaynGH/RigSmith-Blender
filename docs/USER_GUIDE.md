@@ -171,23 +171,33 @@ Rigsmith guesses each expression from the face bone names and positions. If one 
 Recorded expressions survive **Update Rig**.
 
 ### Shape keys
-The board also drives the character's **shape keys** (on meshes using this armature). Names are
-matched automatically, for example:
+The board also drives the character's own **shape keys** (on meshes using this armature). Rigsmith finds them by
+name, in the styles models usually come in:
 
-| Board expression | Shape key names it picks up |
-|---|---|
-| Blink L / R | `Blink_L`, `eyeBlinkLeft`, `wink_l`…; `blink`, `まばたき` (both eyes) |
-| Smile | `Smile_L`, `mouthSmileLeft`; `smile`, `にっこり` (both sides) |
-| Jaw open | `jawOpen`, `mouthOpen`, `A`, `あ` |
-| Pupils small / big | `pupil_small`, `瞳小` / `pupil_big`, `瞳大` |
-| Brows up / down | `browUp_L`, `browOuterUpLeft`; `上` / `angry`, `怒り`, `下` |
-| Pucker | `pucker`, `kiss`, `mouthFunnel`, `う` |
+| Board expression | Plain and ARKit | MMD | VRoid, VRChat |
+|---|---|---|---|
+| Blink | `Blink_L`, `eyeBlinkLeft`, `Left Blink`, `Blink` | `ウィンク２`, `ウィンク`, `まばたき` | `Fcl_EYE_Close_L`, `vrc.blink` |
+| Wide | `eyeWideLeft`, `Surprised` | `びっくり` | `Fcl_EYE_Spread` |
+| Smile | `Smile_L`, `mouthSmileLeft`, `Happy`, `Grin` | `口角上げ`, `にっこり`, `にやり` | `Fcl_MTH_Fun` |
+| Frown | `Frown`, `mouthFrownLeft`, `Sad` | `口角下げ` | `Fcl_MTH_Sorrow` |
+| Stretch | `mouthStretchLeft`, `I` | `口横広げ`, `い` | `Fcl_MTH_I`, `vrc.v_ih` |
+| Pucker | `mouthPucker`, `Kiss`, `U` | `う` | `Fcl_MTH_U`, `vrc.v_ou` |
+| Brows up | `browUp_L`, `browOuterUpLeft`, `browInnerUp` | `上` | `Fcl_BRW_Surprised` |
+| Brows down | `browDownLeft`, `Angry` | `下`, `怒り` | `Fcl_BRW_Angry` |
+| Jaw open | `jawOpen`, `Mouth Open`, `A` | `あ` | `Fcl_MTH_A`, `vrc.v_aa` |
+| Pupils small / big | `pupil_small` / `pupil_big` | `瞳小` / `瞳大` | |
 
-(ARKit names like `eyeBlinkLeft` and `mouthSmileRight` work too.) A key without a side follows both
-sides. Keys that already have their own driver are left alone.
-
-- **Added or renamed shape keys after rigging?** Press **Reconnect Shape Keys**.
-- **A name Rigsmith doesn't recognize?** Press **Link…**, pick the expression, the mesh and the key.
+- **One key per expression.** If a model has several for the same thing (`Blink`, `Blink_L`, `vrc.blink`), the board
+  takes the best one. A key for each side beats one for both, so you can wink.
+- **Left and right** go by what the key moves, not only by its name: some models have them swapped.
+- **Keys you've already animated** (keyframes or a driver of their own) are left alone. Rigsmith tells you which.
+- **`O`, `E`, cheeks, tongue and whole-face keys** (`Fcl_ALL_Joy`, `笑い`) have no knob of their own. Animate them
+  with their own sliders, or connect them with **Link…**.
+- **Link…** connects any key to an expression, for one side or both, even if it's already animated (the board then
+  takes over from its keyframes). Pick the expression, the mesh and the key.
+- **Reconnect Shape Keys** chooses again. Press it after adding or renaming shape keys, or on a rig made before
+  Rigsmith 0.13 to get the newer choices. Your Link… connections stay. **Update Rig** keeps the links a rig has and
+  only adds what was missing.
 
 **Making expression shape keys from a pose:** pose the face with the dots (body in rest pose), select
 the **mesh**, and in **Properties → Modifiers**, open **⌄** on its **Armature** modifier → **Save as
@@ -225,7 +235,7 @@ It shows in **Material Preview** and **Rendered** view and in renders. **Strengt
 
 | Button | What it does |
 |---|---|
-| **Update Rig** | Rebuilds the rig with the current Rigsmith version (or after changing Bone Mapping). Keeps your keys, your current pose (even unkeyed), IK/FK values, Show toggles and recorded expressions. On a rig from Rigsmith 0.11 or before it also removes the old hair/tail/breast controls (asks first). |
+| **Update Rig** | Rebuilds the rig with the current Rigsmith version (or after changing Bone Mapping). Keeps your keys, your current pose (even unkeyed), IK/FK values, Show toggles, recorded expressions and shape key links. On a rig from Rigsmith 0.11 or before it also removes the old hair/tail/breast controls (asks first). |
 | **Reset Pose** | Puts all controls back to rest. Keys are not deleted. |
 | **Reset Selected** | Same, for the selected controls only. |
 | **Remove** | Removes the control rig and restores the armature exactly. Asks first. PhysicsSmith controls stay. |

@@ -11,7 +11,7 @@ Each knob position becomes 0..1 "channels" (ARKit-style names) stored on RS_boar
   * bones: every face dot has a hidden expr bone under it; its location/rotation is a driven sum of
     channel x offset. Offsets are guessed from bone names/positions, or recorded by the animator.
   * the jaw, through a pivot under the jaw control.
-  * shape keys on the character's meshes, matched by name (Blink_L, eyeBlinkLeft, smile, あ...).
+  * the character's shape keys (shape_keys.py).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import bpy
 from mathutils import Vector
 
 from .core import parse_name
-from .rig.common import add_driver, bone_var, mapping_of, prop_var, save_state
+from .rig.common import add_driver, bone_var, mapping_of, prop_var
 
 BOARD = "RS_board"
 CURVE = "^2"  # auto_expressions key suffix: offsets scaled by the channel squared
@@ -60,46 +60,9 @@ CHANNELS = {
     "teethLowerLeft": ("teeth.lower", "x", -1), "teethLowerRight": ("teeth.lower", "x", 1),
 }
 
-# Shape-key names each channel picks up (after _norm). A tuple drives the key with the average.
-_ALIASES = {
-    "eyeBlink_L": ["eyeblinkl", "blinkl", "winkl", "eyeclosel", "eyeclosedl", "closeeyel"],
-    "eyeBlink_R": ["eyeblinkr", "blinkr", "winkr", "eyecloser", "eyeclosedr", "closeeyer"],
-    ("eyeBlink_L", "eyeBlink_R"): ["blink", "eyeblink", "eyesclosed", "eyeclose", "closeeyes", "まばたき"],
-    "eyeWide_L": ["eyewidel", "widel", "eyeopenl"], "eyeWide_R": ["eyewider", "wider", "eyeopenr"],
-    ("eyeWide_L", "eyeWide_R"): ["eyewide", "eyeswide", "wide", "surprised"],
-    "mouthSmile_L": ["mouthsmilel", "smilel"], "mouthSmile_R": ["mouthsmiler", "smiler"],
-    ("mouthSmile_L", "mouthSmile_R"): ["smile", "mouthsmile", "happy", "にっこり", "にやり"],
-    "mouthFrown_L": ["mouthfrownl", "frownl"], "mouthFrown_R": ["mouthfrownr", "frownr"],
-    ("mouthFrown_L", "mouthFrown_R"): ["frown", "mouthfrown", "sad"],
-    "mouthStretch_L": ["mouthstretchl", "stretchl"], "mouthStretch_R": ["mouthstretchr", "stretchr"],
-    ("mouthPucker_L", "mouthPucker_R"): ["mouthpucker", "pucker", "kiss", "mouthfunnel", "funnel", "う"],
-    "browUp_L": ["browupl", "browouterupl", "browraisel"], "browUp_R": ["browupr", "browouterupr", "browraiser"],
-    ("browUp_L", "browUp_R"): ["browup", "browsup", "browraise", "browinnerup", "上"],
-    "browDown_L": ["browdownl", "browlowerl"], "browDown_R": ["browdownr", "browlowerr"],
-    ("browDown_L", "browDown_R"): ["browdown", "browsdown", "angry", "怒り", "下"],
-    "jawOpen": ["jawopen", "mouthopen", "open", "aa", "a", "ah", "あ"],
-    "jawLeft": ["jawl"], "jawRight": ["jawr"], "mouthLeft": ["mouthl"], "mouthRight": ["mouthr"],
-    "pupilShrink": ["pupilshrink", "pupilsmall", "smallpupil", "pupilssmall", "pupilsshrink", "pupilcontract",
-                    "irissmall", "瞳小", "瞳縮小", "hitomishou"],
-    "pupilDilate": ["pupildilate", "pupilbig", "bigpupil", "pupilsbig", "pupilslarge", "pupillarge",
-                    "irisbig", "瞳大", "瞳拡大"],
-}
 # Pupil size at the ends of the PUPILS slider (scale of the pupil bones).
 PUPIL_MIN, PUPIL_MAX = 0.5, 1.5
 PUPIL_WORDS = {"pupil", "pupils", "iris", "hitomi"}
-_MATCH = {alias: ch for ch, names in _ALIASES.items() for alias in names}
-
-
-def _norm(name: str) -> str:
-    s = name.lower().replace("left", "l").replace("right", "r")
-    return "".join(c for c in s if c.isalnum())
-
-
-def match_channel(key_name: str):
-    """Channel (or tuple of channels to average) a shape key name belongs to, or None."""
-    return _MATCH.get(_norm(key_name))
-
-
 # --- building (edit mode) ----------------------------------------------------------
 
 def build(b, face_center: Vector, half_width: float, has_teeth: bool = False):
@@ -290,7 +253,8 @@ def auto_expressions(ob, state) -> dict:
 
 # --- setup (object mode) -----------------------------------------------------------
 
-def _recorded(ob) -> dict:
+def recorded(ob) -> dict:
+    """channel -> the pose recorded for it"""
     return json.loads(ob.get(EXPR_KEY, "{}")).get("recorded", {})
 
 
@@ -298,16 +262,12 @@ def _save_recorded(ob, rec):
     ob[EXPR_KEY] = json.dumps({"recorded": rec})
 
 
-def is_recorded(ob, channel) -> bool:
-    return channel in _recorded(ob)
-
-
-def _prop_path(ch):
+def prop_path(ch):
     return f'pose.bones["{BOARD}"]["{ch}"]'
 
 
 def setup(ob, state):
-    """Limits, channel drivers, expression drivers and shape-key links. Needs the rig's state saved."""
+    """Limits, channel drivers and expression drivers."""
     P, B = ob.pose.bones, ob.data.bones
     if BOARD not in P:
         return
@@ -336,7 +296,7 @@ def setup(ob, state):
         r = knobs[f"RS_board_{knob}"][1]
         # A 0.05% dead zone at both ends absorbs float noise in bone matrices, so a centered knob reads
         # exactly 0 (no faint shape-key bleed) and a fully pushed one exactly 1.
-        add_driver(ob, _prop_path(ch), f"max(0.0, min(1.0, ({sign}*v/{r!r} - 0.0005)*1.001001))",
+        add_driver(ob, prop_path(ch), f"max(0.0, min(1.0, ({sign}*v/{r!r} - 0.0005)*1.001001))",
                    [bone_var("v", ob, f"RS_board_{knob}", 'LOC_' + axis.upper())])
     # Pupils: the PUPILS slider scales the pupil bones (down = small, shocked; up = big).
     pk = "RS_board_pupils"
@@ -360,7 +320,6 @@ def setup(ob, state):
     if state.get("jaw_expr"):
         P[state["jaw_expr"]].rotation_mode = 'XYZ'
     apply_expressions(ob, state)
-    link_shape_keys(ob, state)
 
 
 def _expr_bones(state):
@@ -380,10 +339,10 @@ def apply_expressions(ob, state):
             if m and m.group(1) in targets:
                 ob.animation_data.drivers.remove(fc)
     exprs = auto_expressions(ob, state)
-    recorded = _recorded(ob)
-    for ch in recorded:  # a recorded expression replaces the automatic one, curve included
+    own = recorded(ob)
+    for ch in own:  # a recorded expression replaces the automatic one, curve included
         exprs.pop(ch + CURVE, None)
-    exprs.update(recorded)
+    exprs.update(own)
     terms: dict[tuple[str, int], list[tuple[str, float, bool]]] = {}
     knobs = state.get("knobs", {})
     for key, per_bone in exprs.items():
@@ -405,7 +364,7 @@ def apply_expressions(ob, state):
         expression = "+".join(f"c{j}*{f'c{j}*' if curve else ''}{val:.6g}"
                               for j, (_, val, curve) in enumerate(parts)).replace("+-", "-")
         add_driver(ob, f'pose.bones["{name}"].{path}', expression,
-                   [prop_var(f"c{j}", ob, _prop_path(ch)) for j, (ch, _, _) in enumerate(parts)], i % 3)
+                   [prop_var(f"c{j}", ob, prop_path(ch)) for j, (ch, _, _) in enumerate(parts)], i % 3)
 
 
 def record(ob, state, channel):
@@ -426,7 +385,7 @@ def record(ob, state, channel):
             rest_e = B[jaw_expr].matrix_local.to_quaternion()
             local = rest_e.inverted() @ rest_j @ q @ rest_j.inverted() @ rest_e
             data[JAW] = [0, 0, 0] + list(local.to_euler('XYZ'))
-    rec = _recorded(ob)
+    rec = recorded(ob)
     rec[channel] = data
     _save_recorded(ob, rec)
     for orig, (dot, expr) in state.get("face", {}).items():
@@ -440,67 +399,7 @@ def record(ob, state, channel):
 
 
 def reset(ob, state, channel):
-    rec = _recorded(ob)
+    rec = recorded(ob)
     rec.pop(channel, None)
     _save_recorded(ob, rec)
     apply_expressions(ob, state)
-
-
-# --- shape keys ---------------------------------------------------------------------
-
-def meshes(ob):
-    return [m for m in bpy.data.objects if m.type == 'MESH' and m.data.shape_keys
-            and any(mod.type == 'ARMATURE' and mod.object == ob for mod in m.modifiers)]
-
-
-def _manual_links(ob) -> dict:
-    out = {}
-    for it in ob.data.rigsmith.face_links:
-        mesh, _, key = it.bone.partition("\t")
-        out[(mesh, key)] = it.role
-    return out
-
-
-def _key_path(key: str) -> str:
-    return f'key_blocks["{bpy.utils.escape_identifier(key)}"].value'  # safe for names with quotes
-
-
-def unlink_shape_keys(ob, state):
-    for mesh, key, _ in state.get("shape_links", []):
-        m = bpy.data.objects.get(mesh)
-        sk = m.data.shape_keys if m and m.type == 'MESH' else None
-        if sk and sk.animation_data:
-            fc = sk.animation_data.drivers.find(_key_path(key))
-            if fc:
-                sk.animation_data.drivers.remove(fc)
-    state["shape_links"] = []
-
-
-def link_shape_keys(ob, state):
-    """Drive matching shape keys from the board. Keys already driven by something else are left alone."""
-    unlink_shape_keys(ob, state)
-    manual = _manual_links(ob)
-    links = []
-    for m in meshes(ob):
-        sk = m.data.shape_keys
-        for kb in sk.key_blocks[1:]:
-            ch = manual.get((m.name, kb.name))
-            if ch is not None:
-                ch = tuple(ch.split("+")) if "+" in ch else ch
-            else:
-                ch = match_channel(kb.name)
-            if not ch:
-                continue
-            path = _key_path(kb.name)
-            if sk.animation_data and sk.animation_data.drivers.find(path):
-                continue
-            chans = ch if isinstance(ch, tuple) else (ch,)
-            if any(c not in ob.pose.bones[BOARD] for c in chans):  # e.g. teeth on a board without teeth
-                continue
-            n = len(chans)
-            expression = "c0" if n == 1 else "(" + "+".join(f"c{j}" for j in range(n)) + f")/{n}"
-            add_driver(sk, path, expression, [prop_var(f"c{j}", ob, _prop_path(c)) for j, c in enumerate(chans)])
-            links.append([m.name, kb.name, "+".join(chans)])
-    state["shape_links"] = links
-    save_state(ob, state)
-    return links

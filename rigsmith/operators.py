@@ -1,13 +1,23 @@
 import bpy
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
-from . import face_board, rig
+from . import face_board, rig, shape_keys
 from .core import map_skeleton
 from .rig import armature_bones
 
 def _armature_poll(context):
     ob = context.active_object
     return ob is not None and ob.type == 'ARMATURE'
+
+
+def _report(op, done, ob, left_alone):
+    """Say what was done, how many shape keys the board drives, and which it left alone."""
+    n = len(rig.state_of(ob).get("shape_links", []))
+    text = done + (f", {n} shape key{'s' if n > 1 else ''} on the face board" if n else "")
+    if left_alone:
+        text += (f". Left alone, already animated: {', '.join(left_alone[:5])}{'…' if len(left_alone) > 5 else ''}"
+                 " (Link… puts them on the board anyway)")
+    op.report({'WARNING'} if left_alone else {'INFO'}, text)
 
 
 class RIGSMITH_OT_detect_skeleton(bpy.types.Operator):
@@ -69,11 +79,11 @@ class RIGSMITH_OT_rig_character(bpy.types.Operator):
         if not ob.data.rigsmith.detected:
             detect(ob)
         try:
-            rig.generate(ob)
+            left_alone = rig.generate(ob)
         except ValueError as e:
             self.report({'ERROR'}, f"{e}. Fix them under Bone Mapping, then press Rig Character again.")
             return {'CANCELLED'}
-        self.report({'INFO'}, f"{ob.data.rigsmith.convention}: control rig ready")
+        _report(self, f"{ob.data.rigsmith.convention}: control rig ready", ob, left_alone)
         return {'FINISHED'}
 
 
@@ -99,11 +109,11 @@ class RIGSMITH_OT_update_rig(bpy.types.Operator):
     def execute(self, context):
         ob = context.active_object
         try:
-            rig.update(ob)
+            left_alone = rig.update(ob)
         except ValueError as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-        self.report({'INFO'}, "Rig updated")
+        _report(self, "Rig updated", ob, left_alone)
         return {'FINISHED'}
 
 
@@ -215,6 +225,9 @@ class RIGSMITH_OT_snap_ik_fk(bpy.types.Operator):
 
 
 _CHANNEL_ITEMS = [(c, c, "") for c in face_board.CHANNELS]
+# Link… also offers both sides at once, for keys like "blink both eyes".
+_LINK_ITEMS = [(f"{c}+{c[:-1]}R", f"{c[:-2]} (both sides)", "") for c in face_board.CHANNELS if c.endswith("_L")]
+_LINK_ITEMS += _CHANNEL_ITEMS
 
 
 def _board_poll(context):
@@ -268,7 +281,8 @@ class RIGSMITH_OT_reset_expression(bpy.types.Operator):
 
 
 class RIGSMITH_OT_reconnect_shape_keys(bpy.types.Operator):
-    """Connect the board to the character's shape keys again: run this after adding or renaming shape keys"""
+    """Choose the shape keys the board drives again: run this after adding or renaming shape keys.
+    The ones you connected with Link… stay"""
     bl_idname = "rigsmith.reconnect_shape_keys"
     bl_label = "Reconnect Shape Keys"
     bl_options = {'REGISTER', 'UNDO'}
@@ -279,8 +293,8 @@ class RIGSMITH_OT_reconnect_shape_keys(bpy.types.Operator):
 
     def execute(self, context):
         ob = context.active_object
-        links = face_board.link_shape_keys(ob, rig.state_of(ob))
-        self.report({'INFO'}, f"{len(links)} shape key(s) connected to the face board")
+        left_alone = shape_keys.link(ob, rig.state_of(ob), keep=False)
+        _report(self, "Reconnected", ob, left_alone)
         return {'FINISHED'}
 
 
@@ -290,7 +304,7 @@ class RIGSMITH_OT_link_shape_key(bpy.types.Operator):
     bl_label = "Link Shape Key"
     bl_options = {'REGISTER', 'UNDO'}
 
-    channel: EnumProperty(name="Expression", items=_CHANNEL_ITEMS)
+    channel: EnumProperty(name="Expression", items=_LINK_ITEMS)
     mesh: StringProperty(name="Mesh")
     key: StringProperty(name="Shape Key")
 
@@ -299,7 +313,7 @@ class RIGSMITH_OT_link_shape_key(bpy.types.Operator):
         return _board_poll(context)
 
     def invoke(self, context, event):
-        ms = face_board.meshes(context.active_object)
+        ms = shape_keys.meshes(context.active_object)
         if not ms:
             self.report({'WARNING'}, "No mesh using this armature has shape keys yet")
             return {'CANCELLED'}
@@ -327,7 +341,7 @@ class RIGSMITH_OT_link_shape_key(bpy.types.Operator):
                 links.remove(i)
         it = links.add()
         it.role, it.bone = self.channel, f"{self.mesh}\t{self.key}"
-        face_board.link_shape_keys(ob, rig.state_of(ob))
+        shape_keys.link(ob, rig.state_of(ob))
         self.report({'INFO'}, f"'{self.key}' now follows {self.channel}")
         return {'FINISHED'}
 

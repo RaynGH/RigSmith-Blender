@@ -52,7 +52,8 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
   those bones to PhysicsSmith; `naming.py` and `skeleton.py` are copied in it; its tests check that the copies match)
 - `rigsmith/rig/` the control rig: `common` (constants, records, drivers), `builder` (body),
   `limbs`, `face` (dots, pupils), `lifecycle` (generate/remove/update/snap)
-- `rigsmith/face_board.py` board knobs, expressions, shape keys
+- `rigsmith/face_board.py` board knobs, expressions
+- `rigsmith/shape_keys.py` the character's own shape keys: finds them by name and puts them on the board
 - `rigsmith/effects.py` the effects board in Properties > Object: rim glow, bloom
 - `rigsmith/operators.py`, `ui.py`, `props.py`, `widgets.py` Blender commands, panel, data, shapes
 
@@ -80,7 +81,7 @@ Reports detection, rest drift, IK/FK, foot roll, face board movement and shape-k
    helper children). **Face board** (done, 0.8): knobs beside the head -> 25 ARKit-style channels
    (blink, wide, smile, frown, stretch, pucker, brows, mouth shift, jaw; teeth when the model has teeth bones; PUPILS slider scales pupil bones 50-150% and drives 瞳小-style keys), boxes labeled with text-outline widgets driving face bones (automatic
    from bone names/positions, or Record your own pose per channel) and shape keys matched by name
-   (Blink_L, eyeBlinkLeft, smile, あ, ...; Link… for others). See docs/goku_expressions.png.
+   (plain, ARKit, MMD, VRoid, VRChat; one per expression; Link… for others). See docs/goku_expressions.png.
    Next: more channels (sneer, cheek puff, lip roll, visemes), mirror record L<->R, then
    automatic face landmarks for unrigged faces and the ARKit 52 expressions.
    Also queued: scan the user's model library (read-only) to measure detection coverage and

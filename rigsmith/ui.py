@@ -165,6 +165,7 @@ class RIGSMITH_PT_face(_RiggedSub, bpy.types.Panel):
         ob = _armature(context)
         board = ob.pose.bones[face_board.BOARD]
         state = rig.state_of(ob)
+        recorded = face_board.recorded(ob)
         links = {}
         for mesh, key, chans in state.get("shape_links", []):
             for ch in chans.split("+"):
@@ -178,7 +179,7 @@ class RIGSMITH_PT_face(_RiggedSub, bpy.types.Panel):
             chans = [ch for ch in face_board.CHANNELS if ch.startswith(prefixes) and ch in board]
             if not chans:
                 continue
-            n_rec = sum(face_board.is_recorded(ob, ch) for ch in chans)
+            n_rec = sum(ch in recorded for ch in chans)
             header, body = layout.panel(f"rigsmith_expr_{title}", default_closed=title != "Mouth")
             header.label(text=title + (f"  ({n_rec} recorded)" if n_rec else ""), icon=icon)
             if body is None:
@@ -192,7 +193,7 @@ class RIGSMITH_PT_face(_RiggedSub, bpy.types.Panel):
                 sub.prop(board, f'["{ch}"]', text="", slider=True)
                 sub.operator("rigsmith.record_expression", text="", icon='REC').channel = ch
                 rr = sub.row(align=True)
-                rr.enabled = face_board.is_recorded(ob, ch)
+                rr.enabled = ch in recorded
                 rr.operator("rigsmith.reset_expression", text="", icon='LOOP_BACK').channel = ch
                 if ch in links:
                     grid.label(text="      → " + ", ".join(links[ch]), icon='SHAPEKEY_DATA')

@@ -160,6 +160,19 @@ def refresh(ob=None):
     bpy.context.view_layer.update()
 
 
+def action_curves(owner):
+    """The F-curves that animate `owner` (an object's animation data, or an NLA strip)."""
+    action = owner.action
+    if action is None:
+        return ()
+    try:  # Blender 4.4+: layered actions
+        from bpy_extras import anim_utils
+        bag = anim_utils.action_get_channelbag_for_slot(action, owner.action_slot)
+        return bag.fcurves if bag is not None else ()
+    except (ImportError, AttributeError):
+        return action.fcurves
+
+
 def bone_path(bone: str) -> str:
     """'pose.bones["..."]' with the name escaped, safe for any bone name."""
     return f'pose.bones["{bpy.utils.escape_identifier(bone)}"]'

@@ -36,6 +36,20 @@ class Builder:
     def eb(self, name):
         return self.arm.edit_bones[name]
 
+    def under(self, *names) -> list:
+        """Every bone below these, nearest first. (Blender's children_recursive is slow: it climbs up from every
+        bone in the armature, each time.)"""
+        children, place = {}, {}
+        for i, b in enumerate(self.arm.edit_bones):
+            place[b.name] = i
+            if b.parent:
+                children.setdefault(b.parent.name, []).append(b.name)
+        out, level = {}, names
+        while level:
+            level = sorted({c for n in level for c in children.get(n, ()) if c not in out}, key=place.get)
+            out.update(dict.fromkeys(level))
+        return list(out)
+
     def new(self, name, head, tail, roll=0.0, parent=None):
         b = self.arm.edit_bones.new(name)
         b.head, b.tail, b.roll = head, tail, roll

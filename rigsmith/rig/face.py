@@ -1,6 +1,8 @@
 """Face dots (one small ring per face bone), pupils, and where the face board goes."""
 from __future__ import annotations
 
+from collections import Counter
+
 from mathutils import Vector
 
 from .. import face_board
@@ -19,19 +21,15 @@ def _pick(b, head, H, skip: set[str]) -> list[str]:
     child of a bone that already got a dot (game rips pair each face bone with a weighted helper
     child at the same spot; it follows its parent), and helpers sitting exactly on a mapped bone."""
     blocked = set(b.R.values()) | set(b.d2c) | skip
-    for k in ("eye.L", "eye.R"):
-        if k in b.R:
-            blocked |= {c.name for c in b.eb(b.R[k]).children_recursive}
-    for n in skip:
-        if n in b.arm.edit_bones:
-            blocked |= {c.name for c in b.eb(n).children_recursive}
+    blocked.update(b.under(*(b.R[k] for k in ("eye.L", "eye.R") if k in b.R), *skip))
+    children = Counter(eb.parent.name for eb in b.arm.edit_bones if eb.parent)
 
     picked, chosen = [], set()
-    for eb in sorted(b.eb(head).children_recursive, key=lambda x: len(x.parent_recursive)):
-        n = eb.name
+    for n in b.under(head):
+        eb = b.eb(n)
         if n in blocked or eb.get(TAG) or eb.get(PHYSICS_TAG):  # PhysicsSmith's own bones too
             continue
-        if set(parse_name(n).words) & _FACE_SKIP or len(eb.children) >= 3:
+        if set(parse_name(n).words) & _FACE_SKIP or children[n] >= 3:
             continue
         if eb.parent is not None and eb.parent.name in chosen:
             continue
@@ -75,9 +73,8 @@ def build(b, skip: set[str]):
     b.face = picked
 
     # Pupil bones (separate from the eyeball) get scaled by the board's PUPILS slider.
-    b.pupils = [c.name for k in ("eye.L", "eye.R") if k in b.R
-                for c in b.eb(b.R[k]).children_recursive
-                if set(parse_name(c.name).words) & face_board.PUPIL_WORDS]
+    b.pupils = [n for k in ("eye.L", "eye.R") if k in b.R for n in b.under(b.R[k])
+                if set(parse_name(n).words) & face_board.PUPIL_WORDS]
 
     # Face board beside the head (built even with no face bones: it can drive shape keys).
     lats = [(p - center).dot(left) for p in heads.values()]

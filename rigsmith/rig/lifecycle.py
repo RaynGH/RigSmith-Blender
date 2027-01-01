@@ -4,11 +4,11 @@ from __future__ import annotations
 import bpy
 from mathutils import Matrix
 
-from .. import face_board, widgets
+from .. import face_board, shape_keys, widgets
 from ..core import REQUIRED, map_skeleton
 from .builder import Builder
 from .common import (COLLECTIONS, DEFAULT_IK, JAW_EXPR, LEGACY_COLLECTIONS, LEGACY_PHYSICS, LIMBS, PALETTE, ROOT,
-                     STATE_KEY, TAG, add_driver, armature_bones, bone_path, has_rig, ik_prop, mapping_of,
+                     STATE_KEY, TAG, action_curves, add_driver, armature_bones, bone_path, has_rig, ik_prop, mapping_of,
                      physics_bones, prop_var, refresh, save_state, state_of)
 
 
@@ -110,8 +110,9 @@ def _dress(ob, b):
         mch.assign(bones[name])
 
 
-def generate(ob) -> list[str]:
-    """Build the control rig on ob. Returns warnings."""
+def generate(ob, links=()) -> list[str]:
+    """Build the control rig on ob. Returns the shape keys left off the board because they're already animated.
+    links: the shape-key links of the rig it replaces, to keep."""
     R = mapping_of(ob)
     missing = [r for r in REQUIRED if r not in R]
     if missing:
@@ -141,34 +142,26 @@ def generate(ob) -> list[str]:
         "face": b.face_info,
         "jaw_expr": JAW_EXPR if JAW_EXPR in ob.data.bones else None,
         "knobs": b.knobs, "frames": b.frames, "pupils": b.pupils,
+        "shape_links": list(links),
     })
-    save_state(ob, state)
-    face_board.setup(ob, state)  # adds shape-key links to state
-    save_state(ob, state)
+    face_board.setup(ob, state)
+    left_alone = shape_keys.link(ob, state)  # and saves the state
     if prev_mode != 'EDIT':
         bpy.ops.object.mode_set(mode='POSE')
-    return []
+    return left_alone
 
 
 def _drop_legacy_physics_keys(ob):
     """Keys on the hair/tail/breast bones of a rig built before 0.12 (they go with the rig)."""
-    ad = ob.animation_data
-    if ad is None or ad.action is None:
-        return
-    try:  # Blender 4.4+: layered actions
-        from bpy_extras import anim_utils
-        cb = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
-        fcs = cb.fcurves if cb is not None else None
-    except (ImportError, AttributeError):
-        fcs = ad.action.fcurves
-    for fc in [fc for fc in (fcs or []) if fc.data_path.startswith(tuple(f'pose.bones["{p}' for p in LEGACY_PHYSICS))]:
+    fcs = action_curves(ob.animation_data) if ob.animation_data else ()
+    for fc in [fc for fc in fcs if fc.data_path.startswith(tuple(f'pose.bones["{p}' for p in LEGACY_PHYSICS))]:
         fcs.remove(fc)
 
 
 def remove(ob):
     state = state_of(ob)
     _drop_legacy_physics_keys(ob)
-    face_board.unlink_shape_keys(ob, state)
+    shape_keys.unlink(ob, state)
     if ob.animation_data:
         for fc in list(ob.animation_data.drivers):
             # Constraint influences on the originals, and everything on Rigsmith's own bones.
@@ -211,7 +204,7 @@ def _controls(ob):
     return [pb for pb in ob.pose.bones if pb.name.startswith("RS_") and not pb.name.startswith("RS_MCH")]
 
 
-def update(ob):
+def update(ob) -> list[str]:
     """Rebuild the rig in place (after updating Rigsmith or editing the mapping).
 
     The character looks the same before and after: keys on controls survive (Blender stores them by
@@ -224,7 +217,7 @@ def update(ob):
                       pb.rotation_euler.copy(), tuple(pb.rotation_axis_angle), pb.scale.copy())
             for pb in _controls(ob)}
     shown = {c.name: c.is_visible for c in ob.data.collections_all if c.name.startswith("RS ")}
-    mode = ob.mode
+    mode, links = ob.mode, state_of(ob).get("shape_links", [])
     remove(ob)
     # Refresh detection messages with the current rules, without touching the (possibly hand-edited) mapping.
     result = map_skeleton(armature_bones(ob))
@@ -235,7 +228,7 @@ def update(ob):
     st.notes.clear()
     for n in result.notes:
         st.notes.add().text = n
-    generate(ob)
+    left_alone = generate(ob, links)
     root = ob.pose.bones[ROOT]
     for k, v in props.items():
         if k in root:
@@ -261,6 +254,7 @@ def update(ob):
     refresh(ob)
     if mode == 'OBJECT' and ob.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
+    return left_alone
 
 
 def reset_pose(ob, selected_only=False):
